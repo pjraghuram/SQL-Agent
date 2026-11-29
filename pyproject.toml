@@ -9,12 +9,14 @@ authors = [
 requires-python = ">=3.13"
 dependencies = [
     "langchain>=1.5.2",
-    "langchain-community>=0.4.2",
     "langchain-groq>=1.2.1",
+    "langchain-mcp-adapters>=0.3.1",
     "langgraph>=1.2.24",
+    "mcp>=1.24,<2",
     "psycopg2-binary>=2.9.13",
     "pytest>=9.2.0",
     "python-dotenv>=1.2.4",
+    "sqlalchemy>=2.1.9",
     "streamlit>=1.67.0",
 ]
 

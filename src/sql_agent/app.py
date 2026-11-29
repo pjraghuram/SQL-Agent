@@ -3,15 +3,14 @@ import uuid
 import streamlit as st
 from langgraph.checkpoint.memory import InMemorySaver
 
-from sql_agent.agent import build_agent
-from sql_agent.db import get_db
+from sql_agent.agent import ask_agent, build_agent
 
 
 # Streamlit runs this whole file again every time the user sends a message.
 # cache_resource makes sure we only build the agent once.
 @st.cache_resource
 def get_agent():
-    return build_agent(get_db(), checkpointer=InMemorySaver())
+    return build_agent(checkpointer=InMemorySaver())
 
 
 agent = get_agent()
@@ -40,10 +39,7 @@ if user_query:
         with st.spinner("Processing..."):
             # We only send the new message.
             # The agent finds the earlier ones in its memory using the thread_id.
-            response = agent.invoke(
-                {"messages": [{"role": "user", "content": user_query}]},
-                {"configurable": {"thread_id": st.session_state.thread_id}},
-            )
+            response = ask_agent(agent, user_query, st.session_state.thread_id)
 
         # The last message is the agent's final answer
         answer = response["messages"][-1].content

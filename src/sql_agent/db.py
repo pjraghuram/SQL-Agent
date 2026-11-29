@@ -1,9 +1,8 @@
-from langchain_community.utilities import SQLDatabase
 from sqlalchemy import create_engine, text
 
 from sql_agent.config import get_db_url
 
-# The tasks table. The agent's prompt also uses this, so keep it in one place.
+# The tasks table. The tests use this too, so keep it in one place.
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS daily_tasks(
     id          SERIAL PRIMARY KEY,
@@ -15,13 +14,11 @@ CREATE TABLE IF NOT EXISTS daily_tasks(
 """
 
 
-def get_db(db_name=None):
+def get_engine(db_name=None):
+    # Connect to the database and make sure the tasks table exists
     engine = create_engine(get_db_url(db_name))
 
-    # Create the table before making the SQLDatabase.
-    # SQLDatabase only checks which tables exist once, when it's created,
-    # so if we did this the other way round it wouldn't see a new table.
     with engine.begin() as conn:
         conn.execute(text(SCHEMA_SQL))
 
-    return SQLDatabase(engine)
+    return engine

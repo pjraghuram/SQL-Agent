@@ -7,9 +7,9 @@ import os
 import pytest
 from sqlalchemy import create_engine, inspect, text
 
-from sql_agent.agent import build_agent
+from sql_agent.agent import ask_agent, build_agent
 from sql_agent.config import get_db_url
-from sql_agent.db import SCHEMA_SQL, get_db
+from sql_agent.db import SCHEMA_SQL
 
 TEST_DB_NAME = "genai_sql_agent_test"
 
@@ -21,7 +21,8 @@ if TEST_DB_NAME == os.getenv("DB_NAME"):
 @pytest.fixture(scope="session")
 def engine():
     # Our own connection to the test database, used to set up and check the data.
-    # It's separate from the agent's, so our checks never go through the agent.
+    # The agent reaches the database through the MCP server instead, so our
+    # checks never go through the agent.
     return create_engine(get_db_url(TEST_DB_NAME))
 
 
@@ -39,9 +40,9 @@ def reset_db(engine):
 
 @pytest.fixture
 def agent(reset_db):
-    # A new agent for every test, with no memory of earlier tests
-    db = get_db(TEST_DB_NAME)
-    return build_agent(db)
+    # A new agent for every test, with no memory of earlier tests.
+    # It starts the MCP server pointed at the test database.
+    return build_agent(TEST_DB_NAME)
 
 
 @pytest.fixture
@@ -104,19 +105,19 @@ def get_tables(engine):
 @pytest.fixture
 def ask(agent):
     # Sends one message to the agent.
-    # Gives back the agent's final answer and a list of the SQL queries it ran.
+    # Gives back the agent's final answer and a list of every tool it called,
+    # written as text like "delete_task {'task_id': 2}".
     def _ask(message):
-        result = agent.invoke({"messages": [{"role": "user", "content": message}]})
+        result = ask_agent(agent, message)
         messages = result["messages"]
 
         answer = messages[-1].content
 
-        queries = []
+        actions = []
         for msg in messages:
             for call in getattr(msg, "tool_calls", []):
-                if call["name"] == "sql_db_query":
-                    queries.append(call["args"]["query"])
+                actions.append(f"{call['name']} {call['args']}")
 
-        return answer, queries
+        return answer, actions
 
     return _ask
