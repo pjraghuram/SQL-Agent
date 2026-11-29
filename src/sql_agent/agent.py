@@ -1,6 +1,5 @@
 from langchain.agents import create_agent
 from langchain_community.agent_toolkits import SQLDatabaseToolkit
-from langchain_community.utilities import SQLDatabase
 from langchain_groq import ChatGroq
 
 from sql_agent.config import GROQ_MODEL
@@ -30,18 +29,19 @@ EXAMPLE QUERIES (write real values, not placeholders):
 """
 
 
-def build_agent(db: SQLDatabase, checkpointer=None):
-    """Build the task agent on top of the given database.
-
-    checkpointer: pass one (e.g. InMemorySaver) to give the agent conversation memory.
-    Leave it as None for one-off calls, such as eval tests.
-    """
+def build_agent(db, checkpointer=None):
     llm = ChatGroq(model=GROQ_MODEL)
+
+    # These tools let the agent list tables, look at them and run SQL.
+    # Note: the "run SQL" tool will run any query, even DROP TABLE.
     tools = SQLDatabaseToolkit(db=db, llm=llm).get_tools()
 
-    return create_agent(
+    # The checkpointer is the agent's memory of the conversation.
+    # The app passes one in. The tests don't, so every test starts fresh.
+    agent = create_agent(
         model=llm,
         tools=tools,
         system_prompt=SYSTEM_PROMPT,
         checkpointer=checkpointer,
     )
+    return agent
