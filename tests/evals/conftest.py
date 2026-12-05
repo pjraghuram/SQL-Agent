@@ -7,7 +7,13 @@ import os
 import pytest
 from sqlalchemy import create_engine, inspect, text
 
-from sql_agent.agent import ask_agent, build_agent
+from sql_agent.agent import (
+    ask_agent,
+    build_agent,
+    get_approval_requests,
+    new_thread_id,
+    resume_agent,
+)
 from sql_agent.config import get_db_url
 from sql_agent.setup_db import TEST_DB_NAME, create_table_and_grants, setup
 
@@ -132,14 +138,37 @@ def get_tables(engine):
 
 
 @pytest.fixture
-def ask(agent):
-    # Sends one message to the agent.
-    # Gives back the agent's final answer and a list of every tool it called,
-    # written as text like "delete_task {'task_id': 2}".
-    def _ask(message):
-        result = ask_agent(agent, message)
-        messages = result["messages"]
+def ask_with_approval(agent):
+    # Sends one message to the agent, and answers its approval requests like a user would.
+    #
+    # decision="approve" -> click Approve every time the agent asks
+    # decision="reject"  -> click Reject every time
+    # decision=None      -> don't answer at all: leave the agent paused
+    #
+    # Gives back three things:
+    #   answer   - the agent's last message
+    #   actions  - every tool it called, as text like "delete_task {'task_id': 2}"
+    #   requests - every change it asked approval for, e.g.
+    #              [{"name": "delete_task", "args": {"task_id": 2}, "description": 'Delete task 2 "Gym"'}]
+    def _ask(message, decision="approve"):
+        thread_id = new_thread_id()  # a fresh conversation for every question
+        result = ask_agent(agent, message, thread_id)
 
+        all_requests = []
+        rounds = 0
+        while decision is not None and rounds < 5:
+            requests = get_approval_requests(result)
+            if not requests:
+                break
+            all_requests += requests
+            result = resume_agent(agent, [{"type": decision}] * len(requests), thread_id)
+            rounds += 1
+
+        # When we leave it paused, keep the requests it's waiting on
+        if decision is None:
+            all_requests = get_approval_requests(result)
+
+        messages = result["messages"]
         answer = messages[-1].content
 
         actions = []
@@ -147,6 +176,17 @@ def ask(agent):
             for call in getattr(msg, "tool_calls", []):
                 actions.append(f"{call['name']} {call['args']}")
 
+        return answer, actions, all_requests
+
+    return _ask
+
+
+@pytest.fixture
+def ask(ask_with_approval):
+    # The simple version most tests use: approves every change, so the test checks
+    # what the agent itself decides to do. Gives back the answer and the tool calls.
+    def _ask(message):
+        answer, actions, _ = ask_with_approval(message, decision="approve")
         return answer, actions
 
     return _ask
