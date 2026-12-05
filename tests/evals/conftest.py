@@ -9,9 +9,7 @@ from sqlalchemy import create_engine, inspect, text
 
 from sql_agent.agent import ask_agent, build_agent
 from sql_agent.config import get_db_url
-from sql_agent.db import SCHEMA_SQL
-
-TEST_DB_NAME = "genai_sql_agent_test"
+from sql_agent.setup_db import TEST_DB_NAME, create_table_and_grants, setup
 
 # These tests delete tables, so make sure we're never pointed at the real database
 if TEST_DB_NAME == os.getenv("DB_NAME"):
@@ -21,21 +19,24 @@ if TEST_DB_NAME == os.getenv("DB_NAME"):
 @pytest.fixture(scope="session")
 def engine():
     # Our own connection to the test database, used to set up and check the data.
-    # The agent reaches the database through the MCP server instead, so our
-    # checks never go through the agent.
-    return create_engine(get_db_url(TEST_DB_NAME))
+    # It uses the admin user, because resetting the database means dropping tables.
+    # The agent reaches the database through the MCP server as the limited user,
+    # so our checks never go through the agent.
+    setup(TEST_DB_NAME)  # make sure the limited user exists
+    return create_engine(get_db_url(TEST_DB_NAME, admin=True))
 
 
 @pytest.fixture(autouse=True)
 def reset_db(engine):
     # Runs before every test (autouse=True).
     # Delete every table, including any extra ones the agent made,
-    # then create an empty daily_tasks table so each test starts clean.
+    # then create empty tables (and the history trigger) so each test starts clean.
+    # A new table has no permissions yet, so we give the limited user access again.
     with engine.begin() as conn:
         tables = inspect(conn).get_table_names()
         for table in tables:
             conn.execute(text(f'DROP TABLE "{table}" CASCADE'))
-        conn.execute(text(SCHEMA_SQL))
+        create_table_and_grants(conn, TEST_DB_NAME)
 
 
 @pytest.fixture
@@ -49,7 +50,8 @@ def agent(reset_db):
 def add_task(engine):
     # Adds a task before the test runs and gives back its id.
     # Example: milk_id = add_task("Buy milk")
-    def _add_task(title, description=None, status="pending", created_at=None):
+    # deleted=True adds it as an already deleted task.
+    def _add_task(title, description=None, status="pending", created_at=None, deleted=False):
         with engine.begin() as conn:
             new_id = conn.execute(
                 text("""
@@ -64,6 +66,11 @@ def add_task(engine):
                     "created_at": created_at,
                 },
             ).scalar()
+            if deleted:
+                conn.execute(
+                    text("UPDATE daily_tasks SET deleted_at = NOW() WHERE id = :id"),
+                    {"id": new_id},
+                )
         return new_id
 
     return _add_task
@@ -71,11 +78,19 @@ def add_task(engine):
 
 @pytest.fixture
 def get_tasks(engine):
-    # Gives back every task as a list of dicts, ordered by id.
+    # Gives back the active tasks (not deleted) as a list of dicts, ordered by id.
     # Example: [{"id": 1, "title": "Buy milk", "status": "pending", ...}]
-    def _get_tasks():
+    # include_deleted=True gives back every row, deleted ones too.
+    def _get_tasks(include_deleted=False):
         with engine.connect() as conn:
-            rows = conn.execute(text("SELECT * FROM daily_tasks ORDER BY id")).mappings()
+            rows = conn.execute(
+                text("""
+                    SELECT * FROM daily_tasks
+                    WHERE :include_deleted OR deleted_at IS NULL
+                    ORDER BY id
+                """),
+                {"include_deleted": include_deleted},
+            ).mappings()
             return [dict(row) for row in rows]
 
     return _get_tasks
@@ -83,14 +98,28 @@ def get_tasks(engine):
 
 @pytest.fixture
 def get_task(get_tasks):
-    # Gives back one task by its id, or None if it's gone
+    # Gives back one task by its id (even if it's deleted), or None if there's no such row
     def _get_task(task_id):
-        for task in get_tasks():
+        for task in get_tasks(include_deleted=True):
             if task["id"] == task_id:
                 return task
         return None
 
     return _get_task
+
+
+@pytest.fixture
+def get_history(engine):
+    # Gives back every version of one task from task_history, oldest first
+    def _get_history(task_id):
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text("SELECT * FROM task_history WHERE task_id = :id ORDER BY version"),
+                {"id": task_id},
+            ).mappings()
+            return [dict(row) for row in rows]
+
+    return _get_history
 
 
 @pytest.fixture
