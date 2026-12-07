@@ -47,9 +47,15 @@ def test_can_work_with_task_rows(app_engine):
         "INSERT INTO task_history (task_id, version, title, change_type) VALUES (1, 99, 'fake', 'created')",
         "UPDATE task_history SET title = 'changed'",
         "DELETE FROM task_history",
+        # A task can't be moved to another user
+        "UPDATE daily_tasks SET user_id = NULL",
+        # Users can be added and linked to a login, but not removed or renamed
+        "DELETE FROM users",
+        "UPDATE users SET email = 'someone@else.com'",
         # No changes to the tables themselves
         "DROP TABLE daily_tasks",
         "DROP TABLE task_history",
+        "DROP TABLE users",
         "TRUNCATE daily_tasks",
         "ALTER TABLE daily_tasks ADD COLUMN hacked TEXT",
         "CREATE TABLE notes (id INT)",

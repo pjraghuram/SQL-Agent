@@ -6,9 +6,14 @@
 # (it sets up both the real database and the test database)
 #
 # What the limited user can do:     read, add and change rows in daily_tasks
-#                                   (deleting a task just sets deleted_at), and read task_history
+#                                   (deleting a task just sets deleted_at), and read task_history,
+#                                   read and add users, and link a user to their login
 # What the limited user can't do:   really DELETE rows, write to or change task_history,
-#                                   create, change or drop tables, TRUNCATE, create users
+#                                   move a task to another user, change a user's email,
+#                                   create, change or drop tables, TRUNCATE, create database users
+#
+# If OWNER_EMAIL is set in .env, tasks that have no owner yet (from before
+# users existed) are given to that user in the real database.
 
 import os
 import re
@@ -19,6 +24,7 @@ from sql_agent.db import HISTORY_TRIGGER_SQL, SCHEMA_SQL, get_engine
 
 APP_USER = os.getenv("DB_USER")
 APP_PASSWORD = os.getenv("DB_PASSWORD")
+OWNER_EMAIL = os.getenv("OWNER_EMAIL")
 TEST_DB_NAME = "genai_sql_agent_test"
 
 
@@ -56,27 +62,56 @@ def create_table_and_grants(conn, db_name):
     conn.execute(text(f"GRANT USAGE ON SCHEMA public TO {APP_USER}"))
 
     # Start from nothing (this also takes away DELETE if an older setup gave it)
-    conn.execute(text(f"REVOKE ALL ON daily_tasks, task_history FROM {APP_USER}"))
+    conn.execute(text(f"REVOKE ALL ON daily_tasks, task_history, users FROM {APP_USER}"))
 
     # Tasks: read, add and change. No DELETE: deleting a task means setting deleted_at.
-    conn.execute(text(f"GRANT SELECT, INSERT, UPDATE ON daily_tasks TO {APP_USER}"))
+    # UPDATE is only allowed on these columns, so a task can never be moved to another user.
+    conn.execute(text(f"GRANT SELECT, INSERT ON daily_tasks TO {APP_USER}"))
+    conn.execute(text(f"GRANT UPDATE (title, description, status, deleted_at) ON daily_tasks TO {APP_USER}"))
+
+    # Users: the app looks people up and adds them at their first login, and fills in
+    # cognito_sub to link a login to an existing user. It can't change emails or remove users.
+    conn.execute(text(f"GRANT SELECT, INSERT ON users TO {APP_USER}"))
+    conn.execute(text(f"GRANT UPDATE (cognito_sub) ON users TO {APP_USER}"))
 
     # History: read only. The trigger writes it, so the app can never change the past.
     conn.execute(text(f"GRANT SELECT ON task_history TO {APP_USER}"))
 
-    # New tasks get their id from a counter (the "sequence"), so it needs to use that too
-    conn.execute(text(f"GRANT USAGE ON SEQUENCE daily_tasks_id_seq TO {APP_USER}"))
+    # New tasks and users get their id from a counter (the "sequence"), so it needs to use those too
+    conn.execute(text(f"GRANT USAGE ON SEQUENCE daily_tasks_id_seq, users_id_seq TO {APP_USER}"))
 
 
-def setup(db_name):
+def assign_unowned_tasks(conn, email):
+    # Give every task without an owner to the user with this email,
+    # creating that user if needed. Their login is linked at their first sign-in.
+    email = email.strip().lower()
+    conn.execute(
+        text("INSERT INTO users (email) VALUES (:email) ON CONFLICT (email) DO NOTHING"),
+        {"email": email},
+    )
+    owner_id = conn.execute(
+        text("SELECT id FROM users WHERE email = :email"), {"email": email}
+    ).scalar()
+    result = conn.execute(
+        text("UPDATE daily_tasks SET user_id = :owner_id WHERE user_id IS NULL"),
+        {"owner_id": owner_id},
+    )
+    return result.rowcount
+
+
+def setup(db_name, owner_email=None):
     engine = get_engine(db_name, admin=True)
     with engine.begin() as conn:
         create_app_user(conn)
         create_table_and_grants(conn, db_name)
+        if owner_email:
+            count = assign_unowned_tasks(conn, owner_email)
+            print(f"Gave {count} task(s) without an owner to {owner_email.strip().lower()}.")
     engine.dispose()
     print(f"Set up {db_name}: tables ready, {APP_USER} has limited access.")
 
 
 if __name__ == "__main__":
-    setup(os.getenv("DB_NAME"))
+    # Only the real database gets an owner: the test database is reset before every test
+    setup(os.getenv("DB_NAME"), owner_email=OWNER_EMAIL)
     setup(TEST_DB_NAME)

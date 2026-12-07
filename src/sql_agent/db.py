@@ -4,6 +4,8 @@ from sql_agent.config import get_db_url
 
 # The tables. setup_db.py creates them, and the tests use them too.
 #
+# users        - one row per person who can log in. Tasks point to users.id,
+#                not to the email, because emails can change and get reused.
 # daily_tasks  - the tasks as they are right now
 # task_history - every version of every task (SCD Type 2 style):
 #                a full copy of the task each time it changes, with the time
@@ -12,6 +14,16 @@ from sql_agent.config import get_db_url
 # The "IF NOT EXISTS" parts mean this can be run again safely, and it also
 # upgrades an older database that doesn't have deleted_at or task_history yet.
 SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS users(
+    id          SERIAL PRIMARY KEY,
+    -- The login provider's permanent id for this person. Empty until their
+    -- first login, so setup_db.py can create the owner of existing tasks early.
+    cognito_sub TEXT UNIQUE,
+    -- Stored in lowercase only, so Raghu@x.com and raghu@x.com can't be two accounts
+    email       TEXT UNIQUE NOT NULL CHECK (email = lower(email)),
+    created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS daily_tasks(
     id          SERIAL PRIMARY KEY,
     title       TEXT NOT NULL,
@@ -23,6 +35,11 @@ CREATE TABLE IF NOT EXISTS daily_tasks(
 
 -- deleted_at: NULL means the task is active, a date means it was deleted (soft delete)
 ALTER TABLE daily_tasks ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP;
+
+-- user_id: who the task belongs to. NULL is still allowed for now, until
+-- tasks.py passes a user id with every new task.
+ALTER TABLE daily_tasks ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id);
+CREATE INDEX IF NOT EXISTS daily_tasks_user_id ON daily_tasks (user_id);
 
 CREATE TABLE IF NOT EXISTS task_history(
     history_id  SERIAL PRIMARY KEY,
@@ -64,8 +81,11 @@ DECLARE
     change       TEXT;
     next_version INTEGER;
 BEGIN
-    -- An UPDATE that didn't really change anything doesn't need a new version
-    IF TG_OP = 'UPDATE' AND OLD IS NOT DISTINCT FROM NEW THEN
+    -- An UPDATE that didn't change any of the copied columns doesn't need a new version
+    -- (giving an old task an owner changes user_id, but nothing the history shows)
+    IF TG_OP = 'UPDATE'
+       AND (OLD.title, OLD.description, OLD.status, OLD.deleted_at)
+           IS NOT DISTINCT FROM (NEW.title, NEW.description, NEW.status, NEW.deleted_at) THEN
         RETURN NEW;
     END IF;
 
