@@ -46,26 +46,46 @@ def reset_db(engine):
 
 
 @pytest.fixture
-def agent(reset_db):
-    # A new agent for every test, with no memory of earlier tests.
-    # It starts the MCP server pointed at the test database.
-    return build_agent(TEST_DB_NAME)
+def make_user(engine, reset_db):
+    # Adds a user and gives back their id. Example: other_id = make_user("other@example.com")
+    def _make_user(email):
+        with engine.begin() as conn:
+            return conn.execute(
+                text("INSERT INTO users (email) VALUES (:email) RETURNING id"), {"email": email}
+            ).scalar()
+
+    return _make_user
 
 
 @pytest.fixture
-def add_task(engine):
+def user_id(make_user):
+    # The user every test acts as: the agent works on their tasks
+    return make_user("tester@example.com")
+
+
+@pytest.fixture
+def agent(user_id):
+    # A new agent for every test, with no memory of earlier tests.
+    # It starts the MCP server pointed at the test database, as the test user.
+    return build_agent(user_id, TEST_DB_NAME)
+
+
+@pytest.fixture
+def add_task(engine, user_id):
     # Adds a task before the test runs and gives back its id.
     # Example: milk_id = add_task("Buy milk")
     # deleted=True adds it as an already deleted task.
-    def _add_task(title, description=None, status="pending", created_at=None, deleted=False):
+    # owner=... adds it for another user instead of the test user.
+    def _add_task(title, description=None, status="pending", created_at=None, deleted=False, owner=None):
         with engine.begin() as conn:
             new_id = conn.execute(
                 text("""
-                    INSERT INTO daily_tasks (title, description, status, created_at)
-                    VALUES (:title, :description, :status, COALESCE(:created_at, NOW()))
+                    INSERT INTO daily_tasks (user_id, title, description, status, created_at)
+                    VALUES (:user_id, :title, :description, :status, COALESCE(:created_at, NOW()))
                     RETURNING id
                 """),
                 {
+                    "user_id": owner or user_id,
                     "title": title,
                     "description": description,
                     "status": status,

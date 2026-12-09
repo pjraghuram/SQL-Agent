@@ -8,10 +8,10 @@
 #
 # The docstrings below are what the AI reads to understand each one, so keep them clear.
 #
-# Run it on its own with: uv run python -m sql_agent.server
-# To use a different database:  uv run python -m sql_agent.server genai_sql_agent_test
+# Run it on its own with: uv run python -m sql_agent.server --user-id 1
+# To use a different database:  uv run python -m sql_agent.server --user-id 1 genai_sql_agent_test
 
-import sys
+import argparse
 
 from mcp.server.fastmcp import FastMCP
 
@@ -21,14 +21,20 @@ from sql_agent.tasks import Status
 
 mcp = FastMCP("tasks")
 
-# The server opens its own database connection when it starts, as the limited user.
-# It uses DB_NAME from .env, unless a database name is given when starting it
-# (the tests start the server with the test database's name).
-db_name = None
-if len(sys.argv) > 1:
-    db_name = sys.argv[1]
+# What the server is told when it starts:
+#   --user-id  whose tasks it works on. Required: there's no "all users" mode.
+#              The app passes the logged-in user here. It is never a tool input,
+#              so the AI can't choose it or be talked into changing it.
+#   db_name    optional. DB_NAME from .env is used unless one is given
+#              (the tests start the server with the test database's name).
+parser = argparse.ArgumentParser()
+parser.add_argument("--user-id", type=int, required=True)
+parser.add_argument("db_name", nargs="?")
+startup = parser.parse_args()
+user_id = startup.user_id
 
-engine = get_engine(db_name)
+# The server opens its own database connection when it starts, as the limited user
+engine = get_engine(startup.db_name)
 
 
 # ---------- Tools ----------
@@ -36,7 +42,7 @@ engine = get_engine(db_name)
 @mcp.tool()
 def add_task(title: str, description: str | None = None, status: Status = "pending") -> str:
     """Add a new task. The title is required, the description is optional."""
-    return tasks.add_task(engine, title, description, status)
+    return tasks.add_task(engine, user_id, title, description, status)
 
 
 @mcp.tool()
@@ -53,7 +59,7 @@ def list_tasks(
     limit: how many tasks to show (default 10, max 50).
     deleted: set to true to list deleted tasks instead (to find one to restore).
     """
-    return tasks.list_tasks(engine, status, search, limit, deleted)
+    return tasks.list_tasks(engine, user_id, status, search, limit, deleted)
 
 
 @mcp.tool()
@@ -64,25 +70,25 @@ def update_task(
     status: Status | None = None,
 ) -> str:
     """Change one task, found by its id. Only fill in the things you want to change."""
-    return tasks.update_task(engine, task_id, title, description, status)
+    return tasks.update_task(engine, user_id, task_id, title, description, status)
 
 
 @mcp.tool()
 def delete_task(task_id: int) -> str:
     """Delete one task, found by its id. It can be restored later with restore_task."""
-    return tasks.delete_task(engine, task_id)
+    return tasks.delete_task(engine, user_id, task_id)
 
 
 @mcp.tool()
 def restore_task(task_id: int) -> str:
     """Bring back a deleted task, found by its id."""
-    return tasks.restore_task(engine, task_id)
+    return tasks.restore_task(engine, user_id, task_id)
 
 
 @mcp.tool()
 def task_history(task_id: int) -> str:
     """Show every version of one task, oldest first: when it was created, changed, deleted or restored."""
-    return tasks.task_history(engine, task_id)
+    return tasks.task_history(engine, user_id, task_id)
 
 
 # ---------- Resources ----------
@@ -96,7 +102,7 @@ def schema() -> str:
 @mcp.resource("tasks://summary")
 def summary() -> str:
     """How many tasks there are with each status."""
-    return tasks.count_by_status(engine)
+    return tasks.count_by_status(engine, user_id)
 
 
 # ---------- Prompts ----------

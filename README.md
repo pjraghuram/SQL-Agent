@@ -172,10 +172,12 @@ Inputs are typed: `task_id` must be an integer and `status` must be `pending`, `
 
 ### Using it from other MCP clients
 
+The server works on one user's tasks, so it must be started with `--user-id` (the id from the `users` table). There's no "all users" mode, and the user id is never a tool input, so the AI can't change it.
+
 To try the server in a browser with the MCP Inspector:
 
 ```bash
-uv run mcp dev src/sql_agent/server.py
+npx @modelcontextprotocol/inspector uv run python -m sql_agent.server --user-id 1
 ```
 
 To add it to Claude Desktop, put this in `claude_desktop_config.json` (use the full path to this project):
@@ -185,7 +187,7 @@ To add it to Claude Desktop, put this in `claude_desktop_config.json` (use the f
   "mcpServers": {
     "tasks": {
       "command": "uv",
-      "args": ["--directory", "/full/path/to/SQL-Agent", "run", "python", "-m", "sql_agent.server"]
+      "args": ["--directory", "/full/path/to/SQL-Agent", "run", "python", "-m", "sql_agent.server", "--user-id", "1"]
     }
   }
 }

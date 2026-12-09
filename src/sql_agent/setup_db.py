@@ -51,11 +51,23 @@ def create_app_user(conn):
         conn.execute(text(f"CREATE ROLE {APP_USER} WITH LOGIN PASSWORD :password"), {"password": APP_PASSWORD})
 
 
-def create_table_and_grants(conn, db_name):
+def create_table_and_grants(conn, db_name, owner_email=None):
     check_name(db_name)
 
     conn.execute(text(SCHEMA_SQL))
     conn.execute(text(HISTORY_TRIGGER_SQL))
+
+    # Every task must belong to someone. Tasks from before users existed get
+    # an owner first, otherwise Postgres can't make the column required.
+    if owner_email:
+        count = assign_unowned_tasks(conn, owner_email)
+        print(f"Gave {count} task(s) without an owner to {owner_email.strip().lower()}.")
+    unowned = conn.execute(text("SELECT COUNT(*) FROM daily_tasks WHERE user_id IS NULL")).scalar()
+    if unowned:
+        raise RuntimeError(
+            f"{unowned} task(s) in {db_name} have no owner. Set OWNER_EMAIL in .env and run setup_db again."
+        )
+    conn.execute(text("ALTER TABLE daily_tasks ALTER COLUMN user_id SET NOT NULL"))
 
     # Let the app user connect to this database and see the tables in it
     conn.execute(text(f"GRANT CONNECT ON DATABASE {db_name} TO {APP_USER}"))
@@ -103,10 +115,7 @@ def setup(db_name, owner_email=None):
     engine = get_engine(db_name, admin=True)
     with engine.begin() as conn:
         create_app_user(conn)
-        create_table_and_grants(conn, db_name)
-        if owner_email:
-            count = assign_unowned_tasks(conn, owner_email)
-            print(f"Gave {count} task(s) without an owner to {owner_email.strip().lower()}.")
+        create_table_and_grants(conn, db_name, owner_email)
     engine.dispose()
     print(f"Set up {db_name}: tables ready, {APP_USER} has limited access.")
 

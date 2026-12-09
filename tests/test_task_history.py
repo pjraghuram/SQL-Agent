@@ -4,6 +4,8 @@
 #
 # Run with: uv run pytest tests/test_task_history.py -v
 
+import uuid
+
 import pytest
 from sqlalchemy import text
 
@@ -20,6 +22,17 @@ def app_engine():
     engine.dispose()
 
 
+@pytest.fixture(scope="module")
+def user_id(app_engine):
+    # Every task needs an owner, so these tests work as one test user.
+    # The email is random because this database isn't reset between runs.
+    with app_engine.begin() as conn:
+        return conn.execute(
+            text("INSERT INTO users (email) VALUES (:email) RETURNING id"),
+            {"email": f"history-{uuid.uuid4()}@example.com"},
+        ).scalar()
+
+
 def get_history(engine, task_id):
     with engine.connect() as conn:
         rows = conn.execute(
@@ -29,14 +42,14 @@ def get_history(engine, task_id):
         return [dict(row) for row in rows]
 
 
-def test_every_change_adds_a_version(app_engine):
+def test_every_change_adds_a_version(app_engine, user_id):
     # Go through a task's whole life using the same functions the MCP server uses
-    result = tasks.add_task(app_engine, "History test task")
+    result = tasks.add_task(app_engine, user_id, "History test task")
     task_id = int(result.split("id=")[1].split(" ")[0])
 
-    tasks.update_task(app_engine, task_id, status="completed")
-    tasks.delete_task(app_engine, task_id)
-    tasks.restore_task(app_engine, task_id)
+    tasks.update_task(app_engine, user_id, task_id, status="completed")
+    tasks.delete_task(app_engine, user_id, task_id)
+    tasks.restore_task(app_engine, user_id, task_id)
 
     history = get_history(app_engine, task_id)
 
@@ -51,10 +64,10 @@ def test_every_change_adds_a_version(app_engine):
     assert history[3]["deleted_at"] is None
 
 
-def test_only_the_newest_version_is_current(app_engine):
-    result = tasks.add_task(app_engine, "Current version test")
+def test_only_the_newest_version_is_current(app_engine, user_id):
+    result = tasks.add_task(app_engine, user_id, "Current version test")
     task_id = int(result.split("id=")[1].split(" ")[0])
-    tasks.update_task(app_engine, task_id, title="Current version test (renamed)")
+    tasks.update_task(app_engine, user_id, task_id, title="Current version test (renamed)")
 
     old, new = get_history(app_engine, task_id)
 
@@ -65,22 +78,22 @@ def test_only_the_newest_version_is_current(app_engine):
     assert new["valid_to"] is None
 
 
-def test_update_that_changes_nothing_adds_no_version(app_engine):
-    result = tasks.add_task(app_engine, "No change test", status="pending")
+def test_update_that_changes_nothing_adds_no_version(app_engine, user_id):
+    result = tasks.add_task(app_engine, user_id, "No change test", status="pending")
     task_id = int(result.split("id=")[1].split(" ")[0])
 
     # Setting the status to what it already is shouldn't create a new version
-    tasks.update_task(app_engine, task_id, status="pending")
+    tasks.update_task(app_engine, user_id, task_id, status="pending")
 
     assert len(get_history(app_engine, task_id)) == 1
 
 
-def test_deleted_task_is_hidden_but_kept(app_engine):
-    result = tasks.add_task(app_engine, "Hidden test task")
+def test_deleted_task_is_hidden_but_kept(app_engine, user_id):
+    result = tasks.add_task(app_engine, user_id, "Hidden test task")
     task_id = int(result.split("id=")[1].split(" ")[0])
-    tasks.delete_task(app_engine, task_id)
+    tasks.delete_task(app_engine, user_id, task_id)
 
     # Not in the normal list...
-    assert "Hidden test task" not in tasks.list_tasks(app_engine, search="Hidden test task")
+    assert "Hidden test task" not in tasks.list_tasks(app_engine, user_id, search="Hidden test task")
     # ...but still in the deleted list, so it can be restored
-    assert "Hidden test task" in tasks.list_tasks(app_engine, search="Hidden test task", deleted=True)
+    assert "Hidden test task" in tasks.list_tasks(app_engine, user_id, search="Hidden test task", deleted=True)

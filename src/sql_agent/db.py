@@ -36,8 +36,8 @@ CREATE TABLE IF NOT EXISTS daily_tasks(
 -- deleted_at: NULL means the task is active, a date means it was deleted (soft delete)
 ALTER TABLE daily_tasks ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP;
 
--- user_id: who the task belongs to. NULL is still allowed for now, until
--- tasks.py passes a user id with every new task.
+-- user_id: who the task belongs to. setup_db.py makes it required (NOT NULL)
+-- after giving tasks from before users existed an owner.
 ALTER TABLE daily_tasks ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id);
 CREATE INDEX IF NOT EXISTS daily_tasks_user_id ON daily_tasks (user_id);
 

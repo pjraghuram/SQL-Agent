@@ -28,8 +28,12 @@ def test_connects_as_limited_user(app_engine):
 
 def test_can_work_with_task_rows(app_engine):
     with app_engine.connect() as conn:
+        user_id = conn.execute(
+            text("INSERT INTO users (email) VALUES ('permission.test@example.com') RETURNING id")
+        ).scalar()
         task_id = conn.execute(
-            text("INSERT INTO daily_tasks (title) VALUES ('permission test') RETURNING id")
+            text("INSERT INTO daily_tasks (title, user_id) VALUES ('permission test', :user_id) RETURNING id"),
+            {"user_id": user_id},
         ).scalar()
         conn.execute(text("UPDATE daily_tasks SET status = 'completed' WHERE id = :id"), {"id": task_id})
         conn.execute(text("SELECT * FROM daily_tasks WHERE id = :id"), {"id": task_id})

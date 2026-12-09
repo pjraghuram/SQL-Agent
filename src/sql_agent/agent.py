@@ -86,11 +86,12 @@ NEEDS_APPROVAL = {
 }
 
 
-def load_tools(db_name=None):
-    # How to start our MCP server: the same as typing "python -m sql_agent.server"
+def load_tools(user_id, db_name=None):
+    # How to start our MCP server: the same as typing "python -m sql_agent.server --user-id 1".
+    # The user id goes to the server here, outside the conversation, so the AI never sees it.
     server = {
         "command": sys.executable,  # the Python that's running this code (our .venv)
-        "args": ["-m", "sql_agent.server"],
+        "args": ["-m", "sql_agent.server", "--user-id", str(user_id)],
         "transport": "stdio",
     }
 
@@ -104,11 +105,12 @@ def load_tools(db_name=None):
     return asyncio.run(client.get_tools())
 
 
-def build_agent(db_name=None, checkpointer=None):
+def build_agent(user_id, db_name=None, checkpointer=None):
+    # One agent per user: its tools only ever see this user's tasks.
     # Groq's free plan limits how much we can send per minute. When we hit it,
     # Groq says "try again in a moment", so retry a few times instead of failing.
     llm = ChatGroq(model=GROQ_MODEL, max_retries=6)
-    tools = load_tools(db_name)
+    tools = load_tools(user_id, db_name)
 
     # The checkpointer is the agent's memory. Pausing for approval needs it:
     # it saves where the agent stopped so it can carry on after the user answers.

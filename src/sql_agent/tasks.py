@@ -3,6 +3,10 @@
 #
 # We write all the SQL here, and values are always passed in separately
 # (the :name parts), so nothing a user or the AI types can become part of a query.
+#
+# Every function takes the user_id of the person logged in, and only ever sees
+# that user's tasks. Someone else's task id behaves exactly like one that doesn't
+# exist, so nobody can even find out which ids belong to other people.
 
 from typing import Literal
 
@@ -28,7 +32,7 @@ def format_task(row):
     return line
 
 
-def add_task(engine, title, description=None, status="pending"):
+def add_task(engine, user_id, title, description=None, status="pending"):
     title = title.strip()
     if not title:
         return "Error: the title can't be empty."
@@ -36,17 +40,17 @@ def add_task(engine, title, description=None, status="pending"):
     with engine.begin() as conn:
         row = conn.execute(
             text("""
-                INSERT INTO daily_tasks (title, description, status)
-                VALUES (:title, :description, :status)
+                INSERT INTO daily_tasks (user_id, title, description, status)
+                VALUES (:user_id, :title, :description, :status)
                 RETURNING *
             """),
-            {"title": title, "description": description, "status": status},
+            {"user_id": user_id, "title": title, "description": description, "status": status},
         ).mappings().one()
 
     return "Added: " + format_task(row)
 
 
-def list_tasks(engine, status=None, search=None, limit=10, deleted=False):
+def list_tasks(engine, user_id, status=None, search=None, limit=10, deleted=False):
     limit = max(1, min(limit, MAX_TASKS))
 
     # Each filter is optional: if it's None, that line matches every task.
@@ -55,13 +59,14 @@ def list_tasks(engine, status=None, search=None, limit=10, deleted=False):
         rows = conn.execute(
             text("""
                 SELECT * FROM daily_tasks
-                WHERE (deleted_at IS NOT NULL) = :deleted
+                WHERE user_id = :user_id
+                  AND (deleted_at IS NOT NULL) = :deleted
                   AND (:status IS NULL OR status = :status)
                   AND (:search IS NULL OR title ILIKE '%' || :search || '%')
                 ORDER BY created_at DESC
                 LIMIT :limit
             """),
-            {"status": status, "search": search, "limit": limit, "deleted": deleted},
+            {"user_id": user_id, "status": status, "search": search, "limit": limit, "deleted": deleted},
         ).mappings().all()
 
     if not rows:
@@ -75,7 +80,7 @@ def list_tasks(engine, status=None, search=None, limit=10, deleted=False):
     return "\n".join(lines)
 
 
-def update_task(engine, task_id, title=None, description=None, status=None):
+def update_task(engine, user_id, task_id, title=None, description=None, status=None):
     if title is None and description is None and status is None:
         return "Error: nothing to change."
     if title is not None and not title.strip():
@@ -89,10 +94,10 @@ def update_task(engine, task_id, title=None, description=None, status=None):
                 SET title       = COALESCE(:title, title),
                     description = COALESCE(:description, description),
                     status      = COALESCE(:status, status)
-                WHERE id = :id AND deleted_at IS NULL
+                WHERE id = :id AND user_id = :user_id AND deleted_at IS NULL
                 RETURNING *
             """),
-            {"id": task_id, "title": title, "description": description, "status": status},
+            {"id": task_id, "user_id": user_id, "title": title, "description": description, "status": status},
         ).mappings().first()
 
     if row is None:
@@ -100,7 +105,7 @@ def update_task(engine, task_id, title=None, description=None, status=None):
     return "Updated: " + format_task(row)
 
 
-def delete_task(engine, task_id):
+def delete_task(engine, user_id, task_id):
     # A soft delete: the row stays, we just mark when it was deleted.
     # That way it can be restored, and its history is kept.
     with engine.begin() as conn:
@@ -108,10 +113,10 @@ def delete_task(engine, task_id):
             text("""
                 UPDATE daily_tasks
                 SET deleted_at = NOW()
-                WHERE id = :id AND deleted_at IS NULL
+                WHERE id = :id AND user_id = :user_id AND deleted_at IS NULL
                 RETURNING *
             """),
-            {"id": task_id},
+            {"id": task_id, "user_id": user_id},
         ).mappings().first()
 
     if row is None:
@@ -119,17 +124,17 @@ def delete_task(engine, task_id):
     return "Deleted (can be restored): " + format_task(row)
 
 
-def restore_task(engine, task_id):
+def restore_task(engine, user_id, task_id):
     # Undo a delete
     with engine.begin() as conn:
         row = conn.execute(
             text("""
                 UPDATE daily_tasks
                 SET deleted_at = NULL
-                WHERE id = :id AND deleted_at IS NOT NULL
+                WHERE id = :id AND user_id = :user_id AND deleted_at IS NOT NULL
                 RETURNING *
             """),
-            {"id": task_id},
+            {"id": task_id, "user_id": user_id},
         ).mappings().first()
 
     if row is None:
@@ -137,13 +142,20 @@ def restore_task(engine, task_id):
     return "Restored: " + format_task(row)
 
 
-def task_history(engine, task_id):
+def task_history(engine, user_id, task_id):
     # Every version of one task, oldest first.
     # The trigger in db.py writes these, so this function only reads them.
+    # History has no owner of its own: it belongs to whoever owns the task,
+    # so we join to daily_tasks to check that.
     with engine.connect() as conn:
         rows = conn.execute(
-            text("SELECT * FROM task_history WHERE task_id = :id ORDER BY version"),
-            {"id": task_id},
+            text("""
+                SELECT task_history.* FROM task_history
+                JOIN daily_tasks ON daily_tasks.id = task_history.task_id
+                WHERE task_history.task_id = :id AND daily_tasks.user_id = :user_id
+                ORDER BY task_history.version
+            """),
+            {"id": task_id, "user_id": user_id},
         ).mappings().all()
 
     if not rows:
@@ -164,17 +176,18 @@ def task_history(engine, task_id):
     return "\n".join(lines)
 
 
-def count_by_status(engine):
+def count_by_status(engine, user_id):
     # How many tasks have each status, e.g. "pending: 3, completed: 5"
     with engine.connect() as conn:
         rows = conn.execute(
             text("""
                 SELECT status, COUNT(*) AS total
                 FROM daily_tasks
-                WHERE deleted_at IS NULL
+                WHERE user_id = :user_id AND deleted_at IS NULL
                 GROUP BY status
                 ORDER BY status
-            """)
+            """),
+            {"user_id": user_id},
         ).mappings().all()
 
     if not rows:

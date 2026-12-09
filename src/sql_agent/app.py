@@ -1,5 +1,8 @@
+import os
+
 import streamlit as st
 from langgraph.checkpoint.memory import InMemorySaver
+from sqlalchemy import text
 
 from sql_agent.agent import (
     ask_agent,
@@ -8,16 +11,32 @@ from sql_agent.agent import (
     new_thread_id,
     resume_agent,
 )
+from sql_agent.db import get_engine
 
 
 # Streamlit runs this whole file again every time the user does something
-# (sends a message, clicks a button). cache_resource makes sure we only build the agent once.
+# (sends a message, clicks a button). cache_resource makes sure we only build
+# each user's agent once, and keeps one agent per user_id.
 @st.cache_resource
-def get_agent():
-    return build_agent(checkpointer=InMemorySaver())
+def get_agent(user_id):
+    return build_agent(user_id, checkpointer=InMemorySaver())
 
 
-agent = get_agent()
+# TEMPORARY until login is added: act as the owner from .env (OWNER_EMAIL).
+# Login will replace this with the user who signed in.
+@st.cache_resource
+def get_owner_id():
+    email = (os.getenv("OWNER_EMAIL") or "").strip().lower()
+    with get_engine().connect() as conn:
+        owner_id = conn.execute(
+            text("SELECT id FROM users WHERE email = :email"), {"email": email}
+        ).scalar()
+    if owner_id is None:
+        raise RuntimeError("Set OWNER_EMAIL in .env and run: uv run python -m sql_agent.setup_db")
+    return owner_id
+
+
+agent = get_agent(get_owner_id())
 
 # Things we want to keep for this browser tab between reruns
 if "chat_history" not in st.session_state:

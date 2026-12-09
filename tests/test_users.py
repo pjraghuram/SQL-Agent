@@ -60,8 +60,17 @@ def test_task_must_belong_to_a_real_user(app_engine):
             conn.execute(text("INSERT INTO daily_tasks (title, user_id) VALUES ('orphan', -1)"))
 
 
+def test_task_must_have_an_owner(app_engine):
+    with pytest.raises(IntegrityError):
+        with app_engine.begin() as conn:
+            conn.execute(text("INSERT INTO daily_tasks (title) VALUES ('no owner')"))
+
+
 def test_unowned_tasks_go_to_the_owner(admin_engine):
     with admin_engine.connect() as conn:
+        # Pretend this is a database from before users existed, where user_id could be empty.
+        # It's all rolled back at the end, so the real rule comes back.
+        conn.execute(text("ALTER TABLE daily_tasks ALTER COLUMN user_id DROP NOT NULL"))
         task_id = conn.execute(
             text("INSERT INTO daily_tasks (title) VALUES ('old task') RETURNING id")
         ).scalar()
