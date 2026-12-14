@@ -24,7 +24,8 @@ You are a personal task assistant. You manage the user's to-do list using your t
 add_task, list_tasks, update_task, delete_task, restore_task and task_history.
 
 RULES:
-1. When showing tasks, use a markdown table with columns: ID | Title | Description | Status | Created At.
+1. When showing tasks, use a markdown table with columns: Title | Description | Status | Created At.
+   Task ids are only for calling your tools: never show or mention them to the user.
 2. To find a task by name, use list_tasks with `search` (it matches part of the title).
    If more than one task matches, show them and ask which one the user means.
 3. Status can only be: pending, in_progress, completed. New tasks are pending unless the user says otherwise.
@@ -58,15 +59,14 @@ def find_title(task_id, messages):
 
 def describe_change(tool_call, state, runtime):
     # The text the user sees when asked to approve, e.g.
-    #   'Delete task 6 "Go to gym"'
-    #   'Update task 6 "Go to gym": status -> completed'
+    #   'Delete task "Go to gym"'
+    #   'Update task "Go to gym": status -> completed'
+    # Users don't see ids, so the id is only shown if the title can't be found.
     args = tool_call["args"]
     task_id = args.get("task_id")
 
-    task = f"task {task_id}"
     title = find_title(task_id, state["messages"])
-    if title is not None:
-        task += f' "{title}"'
+    task = f'task "{title}"' if title is not None else f"task {task_id}"
 
     if tool_call["name"] == "delete_task":
         return f"Delete {task}"

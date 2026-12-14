@@ -169,7 +169,7 @@ def ask_with_approval(agent):
     #   answer   - the agent's last message
     #   actions  - every tool it called, as text like "delete_task {'task_id': 2}"
     #   requests - every change it asked approval for, e.g.
-    #              [{"name": "delete_task", "args": {"task_id": 2}, "description": 'Delete task 2 "Gym"'}]
+    #              [{"name": "delete_task", "args": {"task_id": 2}, "description": 'Delete task "Gym"'}]
     def _ask(message, decision="approve"):
         thread_id = new_thread_id()  # a fresh conversation for every question
         result = ask_agent(agent, message, thread_id)

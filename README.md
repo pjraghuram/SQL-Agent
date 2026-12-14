@@ -161,7 +161,7 @@ When the agent wants to change or delete a task, it stops and asks:
 ```
 👤 Delete the gym task
 🤖 I need your approval before making these changes:
-   - Delete task 6 "Go to gym"
+   - Delete task "Go to gym"
    [ ✅ Approve ]  [ ❌ Reject ]
 ```
 
@@ -169,6 +169,7 @@ When the agent wants to change or delete a task, it stops and asks:
 - The chat box is disabled until you answer.
 - If the agent wants several changes at once (for example "delete all tasks"), they are all listed on one card.
 - Adding, listing, restoring and viewing history don't need approval.
+- Task ids are never shown. You refer to tasks by title, and if more than one matches, the agent asks which one.
 
 The title on the card comes from the tool results (real database data), not from the model. A model fooled by a prompt injection can't show "Delete *Old note*" while actually deleting a different task.
 
