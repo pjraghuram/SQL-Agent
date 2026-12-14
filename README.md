@@ -111,15 +111,48 @@ The evals test the agent. `tests/test_db_permissions.py` and `tests/test_task_hi
    DB_NAME=genai_sql_agent
    GROQ_API_KEY=your_groq_key
    # Optional: GROQ_MODEL=openai/gpt-oss-120b
+
+   # Optional: tasks from before users existed are given to this user
+   OWNER_EMAIL=you@example.com
    ```
 4. Create the tables, the history trigger and the limited user in both databases (safe to run again; it also upgrades an older database):
    ```bash
    uv run python -m sql_agent.setup_db
    ```
-5. Run the app:
+5. Set up login and create `.streamlit/secrets.toml` (see [Login](#login) below).
+6. Run the app:
    ```bash
    uv run streamlit run src/sql_agent/app.py
    ```
+
+### Login
+
+People log in with an email and password through **AWS Cognito**, using Streamlit's built-in `st.login`. The app never sees or stores passwords. After login it gets Cognito's permanent id for the person (`sub`) and their verified email, and finds or creates their row in `users` ([users.py](src/sql_agent/users.py)). Every task belongs to a user, and the agent only ever works on the logged-in user's tasks.
+
+To set up Cognito once:
+
+1. In the AWS console, create a **User pool** (Cognito → User pools → Create), application type **Traditional web application**.
+2. Sign-in option: **Email**. Turn on self-registration, and keep email as a required attribute with verification.
+3. Return URL: `http://localhost:8501/oauth2callback`.
+4. After it's created, open the app client and note the **Client ID** and **Client secret**. Check that the allowed scopes include `openid` and `email`, and that the sign-out URL `http://localhost:8501` is allowed.
+5. Note the **User pool ID** and **region**. These go into `server_metadata_url` in `secrets.toml`.
+6. Create `.streamlit/secrets.toml` (it's in `.gitignore`, never commit it):
+   ```toml
+   [auth]
+   # Must match the app client's allowed callback URL exactly
+   redirect_uri = "http://localhost:8501/oauth2callback"
+   # Any long random string, used to sign the login cookie:
+   # python -c "import secrets; print(secrets.token_hex(32))"
+   cookie_secret = "replace-me"
+
+   [auth.cognito]
+   client_id = "your-app-client-id"
+   client_secret = "your-app-client-secret"
+   server_metadata_url = "https://cognito-idp.<region>.amazonaws.com/<user-pool-id>/.well-known/openid-configuration"
+   client_kwargs = { scope = "openid email" }
+   ```
+
+The first time you log in with your `OWNER_EMAIL`, your login is linked to the user `setup_db.py` created, so you keep your existing tasks. Logins are only linked by email when Cognito says the email is verified.
 
 ### Approving changes
 

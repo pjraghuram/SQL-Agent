@@ -8,6 +8,7 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
+    "authlib>=1.9.11",
     "langchain>=1.5.2",
     "langchain-groq>=1.2.1",
     "langchain-mcp-adapters>=0.3.1",

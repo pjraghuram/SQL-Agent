@@ -4,12 +4,15 @@
 #
 # Run with: uv run pytest tests/test_users.py -v
 
+import uuid
+
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from sql_agent.db import get_engine
 from sql_agent.setup_db import TEST_DB_NAME, assign_unowned_tasks, setup
+from sql_agent.users import LoginError, get_or_create_user
 
 
 @pytest.fixture(scope="module")
@@ -107,3 +110,87 @@ def test_assigning_owner_twice_is_safe(admin_engine):
         ).scalar()
         assert count == 1
         conn.rollback()
+
+
+# ---------- Logging in: get_or_create_user ----------
+# These commit for real (like a real login would), so they use random emails and
+# login ids, because this database isn't reset between runs.
+
+def random_login():
+    tag = uuid.uuid4().hex[:8]
+    return f"sub-{tag}", f"login-{tag}@example.com"
+
+
+def get_user(engine, user_id):
+    with engine.connect() as conn:
+        return conn.execute(
+            text("SELECT * FROM users WHERE id = :id"), {"id": user_id}
+        ).mappings().first()
+
+
+def test_first_login_creates_the_user(app_engine):
+    sub, email = random_login()
+    user_id = get_or_create_user(app_engine, sub, email, email_verified=True)
+
+    user = get_user(app_engine, user_id)
+    assert user["cognito_sub"] == sub
+    assert user["email"] == email
+
+
+def test_next_login_finds_the_same_user(app_engine):
+    sub, email = random_login()
+    first = get_or_create_user(app_engine, sub, email, email_verified=True)
+    second = get_or_create_user(app_engine, sub, email, email_verified=True)
+    assert first == second
+
+
+def test_email_is_stored_in_lowercase(app_engine):
+    sub, email = random_login()
+    user_id = get_or_create_user(app_engine, sub, f"  {email.upper()} ", email_verified=True)
+    assert get_user(app_engine, user_id)["email"] == email
+
+
+def test_first_login_links_to_the_owner(app_engine):
+    # The owner from setup_db.py exists without a login. Their first login
+    # must link to that user (and their tasks), not create a new one.
+    sub, email = random_login()
+    with app_engine.begin() as conn:
+        owner_id = conn.execute(
+            text("INSERT INTO users (email) VALUES (:email) RETURNING id"), {"email": email}
+        ).scalar()
+
+    assert get_or_create_user(app_engine, sub, email, email_verified=True) == owner_id
+    assert get_user(app_engine, owner_id)["cognito_sub"] == sub
+
+
+def test_cannot_take_over_a_linked_email(app_engine):
+    # A second login (different sub) with an email that's already linked is refused,
+    # and the first person keeps their account
+    sub, email = random_login()
+    user_id = get_or_create_user(app_engine, sub, email, email_verified=True)
+
+    with pytest.raises(LoginError):
+        get_or_create_user(app_engine, "someone-else", email, email_verified=True)
+    assert get_user(app_engine, user_id)["cognito_sub"] == sub
+
+
+def test_unverified_email_is_refused(app_engine):
+    # Otherwise anyone could sign up with the owner's email and get their tasks
+    sub, email = random_login()
+    with pytest.raises(LoginError):
+        get_or_create_user(app_engine, sub, email, email_verified=False)
+    with app_engine.connect() as conn:
+        assert conn.execute(
+            text("SELECT COUNT(*) FROM users WHERE email = :email"), {"email": email}
+        ).scalar() == 0
+
+
+def test_verified_can_also_come_as_text(app_engine):
+    # Some providers send email_verified as the text "true" instead of true
+    sub, email = random_login()
+    assert get_or_create_user(app_engine, sub, email, email_verified="true")
+
+
+def test_login_without_a_sub_is_refused(app_engine):
+    with pytest.raises(LoginError):
+        get_or_create_user(app_engine, None, "nobody@example.com", email_verified=True)

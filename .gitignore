@@ -13,3 +13,4 @@ wheels/
 .env
 
 *.code-workspace
+.streamlit/secrets.toml

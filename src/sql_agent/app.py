@@ -1,8 +1,5 @@
-import os
-
 import streamlit as st
 from langgraph.checkpoint.memory import InMemorySaver
-from sqlalchemy import text
 
 from sql_agent.agent import (
     ask_agent,
@@ -12,6 +9,7 @@ from sql_agent.agent import (
     resume_agent,
 )
 from sql_agent.db import get_engine
+from sql_agent.users import LoginError, get_or_create_user
 
 
 # Streamlit runs this whole file again every time the user does something
@@ -22,21 +20,45 @@ def get_agent(user_id):
     return build_agent(user_id, checkpointer=InMemorySaver())
 
 
-# TEMPORARY until login is added: act as the owner from .env (OWNER_EMAIL).
-# Login will replace this with the user who signed in.
+# One database connection for the whole app, as the limited user
 @st.cache_resource
-def get_owner_id():
-    email = (os.getenv("OWNER_EMAIL") or "").strip().lower()
-    with get_engine().connect() as conn:
-        owner_id = conn.execute(
-            text("SELECT id FROM users WHERE email = :email"), {"email": email}
-        ).scalar()
-    if owner_id is None:
-        raise RuntimeError("Set OWNER_EMAIL in .env and run: uv run python -m sql_agent.setup_db")
-    return owner_id
+def get_app_engine():
+    return get_engine()
 
 
-agent = get_agent(get_owner_id())
+st.subheader("Taskbot - Manage your To-Dos")
+
+# ---------- Login ----------
+# Nothing below this runs until someone has logged in. st.login sends them to
+# Cognito's login page (email + password) and back. The settings are in
+# .streamlit/secrets.toml, which is never committed.
+if not st.user.get("is_logged_in", False):  # missing = not logged in
+    # Forget everything from a previous login in this tab (user id, chat, pending
+    # approvals), so the next person to log in can never inherit it
+    st.session_state.clear()
+    st.markdown("Log in or sign up with your email to manage your own tasks.")
+    st.button("Log in", on_click=st.login, args=["cognito"])
+    st.stop()
+
+# Who they are in our database. Worked out once per browser tab.
+if "user_id" not in st.session_state:
+    try:
+        st.session_state.user_id = get_or_create_user(
+            get_app_engine(),
+            sub=st.user.get("sub"),
+            email=st.user.get("email", ""),
+            email_verified=st.user.get("email_verified"),
+        )
+    except LoginError as error:
+        st.error(str(error))
+        st.button("Log out", on_click=st.logout)
+        st.stop()
+
+with st.sidebar:
+    st.markdown(f"Logged in as **{st.user.get('email')}**")
+    st.button("Log out", on_click=st.logout)
+
+agent = get_agent(st.session_state.user_id)
 
 # Things we want to keep for this browser tab between reruns
 if "chat_history" not in st.session_state:
@@ -60,8 +82,6 @@ def handle_result(result):
         answer = result["messages"][-1].content
         st.session_state.chat_history.append({"role": "assistant", "content": answer})
 
-
-st.subheader("Taskbot - Manage your To-Dos")
 
 # Show the earlier messages again (the page is redrawn on every rerun)
 for message in st.session_state.chat_history:
