@@ -45,5 +45,7 @@ or before a phase is done.
 - Update README.md when behavior, commands, or eval counts change.
 
 ## Project status
-Phases 0–2 done (baseline evals → MCP + guardrails → HITL). Next is Phase 3
-(larger eval suite), then Phase 4 (cloud).
+Phases 0–2 done (baseline evals → MCP + guardrails → HITL). Multiple users and
+Cognito login (planned for Phase 4) were done early: every query is scoped to the
+logged-in user, and task ids are hidden from users. 71 tests (28 evals, 43 DB checks)
+all pass. Next is Phase 3 (larger eval suite), then the rest of Phase 4 (cloud).
