@@ -4,9 +4,6 @@ Taskbot: a LangChain agent that manages a to-do list in PostgreSQL through six
 typed MCP tools, with human approval before changes. See README.md for the full picture.
 
 ## How we work
-- Claude writes most of the code. The user is learning from it, so after each
-  change explain **what** changed and **why** (the concept, the design reason,
-  what else was considered). The user should be able to defend every line.
 - Keep diffs small: one idea per change, easy to read in one sitting.
 - Every changed line should trace to the request. Don't refactor, reformat, or
   "improve" nearby code. Mention dead code or problems you notice; don't fix them unasked.
