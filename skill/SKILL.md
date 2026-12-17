@@ -47,7 +47,13 @@ Run commands from this skill's folder (the folder that contains this file).
    uv run python -m sql_agent.setup_db
    ```
    On a fresh database, the `OWNER_EMAIL` user gets id 1.
-5. Register the MCP server, using the full path to this folder:
+5. Check that the tools will be able to use the database:
+   ```bash
+   uv run python -m sql_agent.check_db
+   ```
+   It prints `Connected to ... : N user(s), N task(s).` or what went wrong. If it shows
+   0 users, set `OWNER_EMAIL` in `.env` and run step 4 again.
+6. Register the MCP server, using the full path to this folder:
    - **Claude Code:**
      ```bash
      claude mcp add tasks -- uv --directory /full/path/to/this/folder run python -m sql_agent.server --user-id 1
@@ -86,6 +92,8 @@ permission settings, so the agent asks before every change.
 8. Deleted tasks can be brought back. To undo a delete, find the task with `list_tasks(deleted=true)`
    and call `restore_task`.
 9. To answer questions about what changed on a task, use `task_history` and show it as a table.
+10. If a tool fails with a database or connection error, run `uv run python -m sql_agent.check_db`
+    in this folder and show the user its message.
 
 ## What protects the data
 

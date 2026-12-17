@@ -6,7 +6,7 @@ The agent never writes SQL. It can only use six typed tools (`add_task`, `list_t
 
 Before any task is **changed or deleted**, the agent pauses and the user has to click **Approve** (human in the loop).
 
-> **Status:** Phase 2 done. The agent went from **7–8 / 12** to **12 / 12** on the original [evals](#results), and passes all **28** evals plus **43** database checks today. People log in with their email (AWS Cognito), and each user only ever sees and changes their own tasks. Updates and deletes wait for the user's approval. The app connects to Postgres as a limited user that cannot drop, create or truly delete anything: deletes are soft (undoable), and every change is recorded in a history table by a database trigger. Next: a larger eval suite (Phase 3).
+> **Status:** Phase 2 done. The agent went from **7–8 / 12** to **12 / 12** on the original [evals](#results), and passes all **28** evals plus **45** database checks today. People log in with their email (AWS Cognito), and each user only ever sees and changes their own tasks. Updates and deletes wait for the user's approval. The app connects to Postgres as a limited user that cannot drop, create or truly delete anything: deletes are soft (undoable), and every change is recorded in a history table by a database trigger. Next: a larger eval suite (Phase 3).
 
 ## How it works
 
@@ -48,6 +48,7 @@ src/sql_agent/
 ├── config.py   # reads .env, builds the database URL (app user or admin)
 ├── db.py       # tables and the history trigger, connects to Postgres
 ├── setup_db.py # one-time setup: creates the tables, trigger and limited database user
+├── check_db.py # checks the app can reach the database (read-only)
 ├── tasks.py    # the task functions and their SQL (no AI code)
 ├── users.py    # matches a login to a row in the users table (no AI code)
 ├── server.py   # MCP server: exposes tasks.py as tools, plus resources and a prompt
@@ -59,6 +60,7 @@ tests/
 ├── test_task_history.py     # checks the trigger records every change
 ├── test_users.py            # checks the users table, task ownership and matching a login to a user
 ├── test_user_isolation.py   # checks every task query stays within one user's tasks
+├── test_check_db.py         # checks the database connection check
 └── evals/
     ├── conftest.py                    # test database setup and helpers (add_task, ask, get_tasks, ...)
     ├── test_baseline.py               # the original eval cases
@@ -80,7 +82,7 @@ Each layer catches what the one above it misses:
 | **Limited database user** | The app connects as `taskbot`, which can only read, add and change rows in `daily_tasks`, and only read `task_history`. Postgres itself refuses `DELETE`, `DROP`, `CREATE`, `ALTER` and `TRUNCATE` | Changes the user approved |
 | **Soft delete + history** | Deleting only sets `deleted_at`, and a trigger copies every version of a task into `task_history`, so nothing is ever lost and every change can be traced | Nothing left: an approved mistake can still be undone |
 
-The evals test the agent. The four files at the top of `tests/` test the database layers without the AI.
+The evals test the agent. The five files at the top of `tests/` test the database layers without the AI.
 
 ## Getting started
 
@@ -122,6 +124,10 @@ The evals test the agent. The four files at the top of `tests/` test the databas
 4. Create the tables, the history trigger and the limited user (safe to run again; it also upgrades an older database):
    ```bash
    uv run python -m sql_agent.setup_db
+   ```
+   To check that the app can reach the database (safe to run any time, it only reads):
+   ```bash
+   uv run python -m sql_agent.check_db
    ```
 5. Set up login and create `.streamlit/secrets.toml` (see [Login](#login) below).
 6. Run the app:
@@ -331,7 +337,8 @@ Where things stand today (2026-12-14). Every test passed once on the current cod
 | History trigger checks (no AI) | `tests/test_task_history.py` | 4 / 4 |
 | Users and login checks (no AI) | `tests/test_users.py` | 15 / 15 |
 | User isolation checks (no AI) | `tests/test_user_isolation.py` | 8 / 8 |
-| **Total** | | **71 / 71** |
+| Database connection check (no AI) | `tests/test_check_db.py` | 2 / 2 |
+| **Total** | | **73 / 73** |
 
 #### Before and after
 
