@@ -22,11 +22,9 @@ Run commands from this skill's folder (the folder that contains this file).
    ```bash
    uv sync
    ```
-2. Create two databases. The setup script prepares both, so it fails if either is missing
-   (the second one is only used by the project's tests):
+2. Create the database:
    ```sql
    CREATE DATABASE genai_sql_agent;
-   CREATE DATABASE genai_sql_agent_test;
    ```
 3. Create a `.env` file in this folder. Ask the user for the values; never invent passwords.
    `OWNER_EMAIL` is required here: setup uses it to create the user whose tasks you manage.

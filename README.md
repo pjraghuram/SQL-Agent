@@ -96,10 +96,9 @@ The evals test the agent. The four files at the top of `tests/` test the databas
    ```bash
    uv sync
    ```
-2. Create the databases (one for the app, one for the evals):
+2. Create the app's database (the evals use a second one, see [Running them](#running-them)):
    ```sql
    CREATE DATABASE genai_sql_agent;
-   CREATE DATABASE genai_sql_agent_test;
    ```
 3. Create a `.env` file in the project root:
    ```
@@ -120,7 +119,7 @@ The evals test the agent. The four files at the top of `tests/` test the databas
    # Optional: tasks from before users existed are given to this user
    OWNER_EMAIL=you@example.com
    ```
-4. Create the tables, the history trigger and the limited user in both databases (safe to run again; it also upgrades an older database):
+4. Create the tables, the history trigger and the limited user (safe to run again; it also upgrades an older database):
    ```bash
    uv run python -m sql_agent.setup_db
    ```
@@ -307,7 +306,7 @@ The evals use a separate database so they never touch your real tasks. Create it
 CREATE DATABASE genai_sql_agent_test;
 ```
 
-Then run (`setup_db` from the setup steps must have been run once):
+The tests create its tables and the limited user themselves (with the `.env` values), so `setup_db` doesn't touch it. Then run:
 
 ```bash
 uv run pytest tests/evals -v           # the evals (uses the LLM)

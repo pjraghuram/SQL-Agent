@@ -3,7 +3,7 @@
 # It's safe to run again: it also upgrades an older database to the new tables.
 #
 # Run with:  uv run python -m sql_agent.setup_db
-# (it sets up both the real database and the test database)
+# (it sets up the database named in DB_NAME; the tests set up their own test database)
 #
 # What the limited user can do:     read, add and change rows in daily_tasks
 #                                   (deleting a task just sets deleted_at), and read task_history,
@@ -121,6 +121,6 @@ def setup(db_name, owner_email=None):
 
 
 if __name__ == "__main__":
-    # Only the real database gets an owner: the test database is reset before every test
+    # Only the real database. The tests call setup(TEST_DB_NAME) themselves,
+    # so people who just use the app never need a test database.
     setup(os.getenv("DB_NAME"), owner_email=OWNER_EMAIL)
-    setup(TEST_DB_NAME)
