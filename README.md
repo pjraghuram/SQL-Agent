@@ -232,6 +232,18 @@ To add it to Claude Desktop, put this in `claude_desktop_config.json` (use the f
 }
 ```
 
+### Using it as an agent skill
+
+[skill/SKILL.md](skill/SKILL.md) packages the MCP server as a skill for coding agents like Claude Code, Cursor and Codex. It tells the agent how to set up the database, register the server and use the tools safely. Unlike the app, approval there depends on the agent's own permission prompts, but the limited database user, soft delete and history still apply.
+
+To build the skill zip (`SKILL.md` at the root, plus the server code):
+
+```bash
+mkdir -p dist && rm -f dist/taskbot-skill.zip
+(cd skill && zip ../dist/taskbot-skill.zip SKILL.md)
+zip -r dist/taskbot-skill.zip pyproject.toml uv.lock .python-version LICENSE README.md src/sql_agent -x '*__pycache__*'
+```
+
 ## Data model
 
 `daily_tasks` holds each task as it is now. `task_history` holds every version of every task, in **SCD Type 2** style: a full copy of the task each time it changes, with the time range that version was valid for.

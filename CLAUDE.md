@@ -18,6 +18,7 @@ typed MCP tools, with human approval before changes. See README.md for the full 
 - MCP inspector: `uv run mcp dev src/sql_agent/server.py`
 - DB checks (no LLM, fast): `uv run pytest tests/test_db_permissions.py tests/test_task_history.py -v`
 - Evals (uses Groq tokens): `uv run pytest tests/evals/<file>.py -v`
+- Skill zip: see README "Using it as an agent skill"; output is `dist/taskbot-skill.zip`
 
 **Token budget:** a full eval run uses about 60–70k of Groq's 200k free tokens a day.
 Run only the eval file for the area you changed. Run the full suite only when asked
