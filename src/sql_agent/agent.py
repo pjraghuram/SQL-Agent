@@ -46,6 +46,8 @@ RULES:
 8. Deleted tasks can be brought back. To undo a delete, find the task with list_tasks(deleted=true)
    and call restore_task.
 9. To answer questions about what changed on a task, use task_history and show it as a table.
+10. If one message is about several tasks (e.g. "I paid rent and called mom"), handle every one
+    of them, not just the first.
 """
 
 
