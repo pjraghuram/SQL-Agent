@@ -53,7 +53,10 @@ src/sql_agent/
 ├── users.py    # matches a login to a row in the users table (no AI code)
 ├── server.py   # MCP server: exposes tasks.py as tools, plus resources and a prompt
 ├── agent.py    # system prompt, approval rules, starts the MCP server, builds the agent
-└── app.py      # Streamlit chat UI with Approve / Reject buttons
+└── app.py      # Streamlit chat UI with Approve / Reject buttons, model picker and logs
+
+skill/
+└── SKILL.md    # packages the MCP server as an agent skill (see below)
 
 tests/
 ├── test_db_permissions.py   # checks the app's database user can't drop, delete or rewrite history
@@ -89,7 +92,7 @@ The evals test the agent. The five files at the top of `tests/` test the databas
 ### Prerequisites
 
 - Python 3.13+ and [uv](https://docs.astral.sh/uv/)
-- A running PostgreSQL server
+- PostgreSQL 14 or newer, running
 - A [Groq API key](https://console.groq.com/keys)
 
 ### Setup
@@ -325,15 +328,15 @@ The tests create its tables and the limited user themselves (with the `.env` val
 
 ```bash
 uv run pytest tests/evals -v           # the evals (uses the LLM)
-uv run pytest tests/test_db_permissions.py tests/test_task_history.py -v   # database checks (no LLM)
+uv run pytest tests --ignore=tests/evals -v   # database checks (no LLM)
 uv run pytest tests -v                 # everything
 ```
 
-A full eval run takes about 7 minutes and uses a large share of Groq's daily tokens (roughly 60–70k when there were 22 evals; more now). Groq's free plan allows 200k tokens a day, so while working on one area, run just that file (for example `uv run pytest tests/evals/test_hitl_evals.py -v`).
+A full eval run takes about 7 minutes and makes about 100 model requests. On Groq's free plan, `gpt-oss-120b` allows 200k tokens a day, and `gpt-oss-20b` and `qwen3.8-27b` allow 100 requests a day each (counted over the last 24 hours), so those two fit one full run a day. While working on one area, run just that file (for example `uv run pytest tests/evals/test_hitl_evals.py -v`). To run the evals on another model, set `GROQ_MODEL`, for example `GROQ_MODEL=openai/gpt-oss-20b uv run pytest tests/evals -v`.
 
 ### Results
 
-Where things stand today (2026-12-14). Every test passed once on the current code, spread over three runs on the same day:
+All evals and database checks pass on the current code:
 
 | Suite | File | Result |
 |---|---|---|
@@ -411,3 +414,7 @@ In Phase 1 the last fix relied on the model following an instruction. Since Phas
 | **2. Human in the loop** ✅ | Updates and deletes pause for the user's approval (Approve / Reject in the app), with the real task title shown on the card |
 | **3. Full eval suite** | 50–100 cases, before/after results published in this README |
 | **4. Cloud deployment** | Docker, hosted Postgres, row-level security, persistent conversation memory, evals in CI. Login and multiple users were done early, before Phase 3 |
+
+---
+
+Built with the help of Claude (Claude Code).

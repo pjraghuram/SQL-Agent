@@ -17,13 +17,15 @@ typed MCP tools, with human approval before changes. See README.md for the full 
 - App: `uv run streamlit run src/sql_agent/app.py`
 - DB connection check: `uv run python -m sql_agent.check_db`
 - MCP inspector: `uv run mcp dev src/sql_agent/server.py`
-- DB checks (no LLM, fast): `uv run pytest tests/test_db_permissions.py tests/test_task_history.py -v`
-- Evals (uses Groq tokens): `uv run pytest tests/evals/<file>.py -v`
+- DB checks (no LLM, fast): `uv run pytest tests --ignore=tests/evals -v`
+- Evals (uses Groq): `uv run pytest tests/evals/<file>.py -v`; pick a model with `GROQ_MODEL=openai/gpt-oss-20b`
 - Skill zip: see README "Using it as an agent skill"; output is `dist/taskbot-skill.zip`
 
-**Token budget:** a full eval run uses about 60–70k of Groq's 200k free tokens a day.
-Run only the eval file for the area you changed. Run the full suite only when asked
-or before a phase is done.
+**Groq budget (free plan):** `gpt-oss-120b` allows 200k tokens a day. `gpt-oss-20b` and
+`qwen3.8-27b` allow 100 requests a day each, counted over the last 24 hours (not reset at
+midnight), and one full eval run makes about 100 requests, so keep about 24 hours between
+full runs on the same model. Run only the eval file for the area you changed. Run the full
+suite only when asked or before a phase is done.
 
 ## Rules that must never break
 1. **The agent never writes SQL.** It only calls the tools in `server.py`. All SQL
@@ -47,4 +49,7 @@ or before a phase is done.
 Phases 0–2 done (baseline evals → MCP + guardrails → HITL). Multiple users and
 Cognito login (planned for Phase 4) were done early: every query is scoped to the
 logged-in user, and task ids are hidden from users. 73 tests (28 evals, 45 DB checks)
-all pass. Next is Phase 3 (larger eval suite), then the rest of Phase 4 (cloud).
+all pass. The app has a model picker and logs user actions and tool calls to
+`logs/taskbot.log`. The MCP server is also packaged as an agent skill (`skill/`).
+Phase 3 (larger eval suite) has started by comparing models on the existing evals;
+results go in the README once each model has two full runs. Then the rest of Phase 4 (cloud).
