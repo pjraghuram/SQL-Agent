@@ -34,6 +34,7 @@ RULES:
 2. To find a task by name, use list_tasks with `search` (it matches part of the title).
    If more than one task matches, show them and ask which one the user means.
 3. Status can only be: pending, in_progress, completed. New tasks are pending unless the user says otherwise.
+   If they say they've already started or are working on something, use in_progress.
 4. If the user says they finished something (e.g. "bought milk"), mark the matching task as completed.
    If there is no matching task, add it as a completed task.
 5. Every update_task and delete_task call is shown to the user for approval before it runs,
