@@ -130,15 +130,20 @@ def build_agent(user_id, db_name=None, checkpointer=None, model=GROQ_MODEL):
         middleware=[HumanInTheLoopMiddleware(interrupt_on=NEEDS_APPROVAL)],
         checkpointer=checkpointer,
     )
-    return agent
+    # Log every tool this agent runs, with whose agent it is
+    return agent.with_config(callbacks=[ToolLogger(user_id)])
 
 
 class ToolLogger(BaseCallbackHandler):
     # LangChain calls these methods while the agent runs, so we can log every tool
     # the agent actually runs. Update and delete only show up here after they're
     # approved, because the approval pause happens before the tool is run.
+    # Each agent has its own logger with its user's id, so lines from two users can be told apart.
+    def __init__(self, user_id):
+        self.user_id = user_id
+
     def on_tool_start(self, serialized, input_str, **kwargs):
-        log.info("tool call: %s %s", serialized.get("name"), kwargs.get("inputs") or input_str)
+        log.info("user %s tool call: %s %s", self.user_id, serialized.get("name"), kwargs.get("inputs") or input_str)
 
     def on_tool_end(self, output, **kwargs):
         # MCP tools give back a list of blocks like [{"type": "text", "text": "Added: ..."}]
@@ -147,10 +152,10 @@ class ToolLogger(BaseCallbackHandler):
             content = " ".join(block.get("text", "") for block in content if isinstance(block, dict))
         # Results can be long (a whole task list): log the start only, on one line
         text = str(content).replace("\n", " | ")
-        log.info("tool result: %s -> %s", kwargs.get("name"), text[:200])
+        log.info("user %s tool result: %s -> %s", self.user_id, kwargs.get("name"), text[:200])
 
     def on_tool_error(self, error, **kwargs):
-        log.warning("tool error: %s", error)
+        log.warning("user %s tool error: %s", self.user_id, error)
 
 
 def new_thread_id():
@@ -161,7 +166,7 @@ def new_thread_id():
 def ask_agent(agent, message, thread_id):
     # Send one message to the agent and wait until it finishes or pauses for approval.
     # The MCP tools are async, so the agent has to be run with ainvoke.
-    config = {"configurable": {"thread_id": thread_id}, "callbacks": [ToolLogger()]}
+    config = {"configurable": {"thread_id": thread_id}}
     return asyncio.run(
         agent.ainvoke({"messages": [{"role": "user", "content": message}]}, config)
     )
@@ -182,7 +187,7 @@ def resume_agent(agent, decisions, thread_id):
     #   {"type": "approve"}
     #   {"type": "reject", "message": "Keep this task"}
     # The result can contain another pause, if the agent wants to make more changes.
-    config = {"configurable": {"thread_id": thread_id}, "callbacks": [ToolLogger()]}
+    config = {"configurable": {"thread_id": thread_id}}
     return asyncio.run(
         agent.ainvoke(Command(resume={"decisions": decisions}), config)
     )

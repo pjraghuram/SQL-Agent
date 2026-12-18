@@ -138,10 +138,10 @@ The evals test the agent. The five files at the top of `tests/` test the databas
    The app logs what happens to the terminal and to `logs/taskbot.log` (ignored by git): each message, the model used, every tool the agent runs with its inputs and result, approval cards, and Approve / Reject clicks. For example:
    ```
    INFO user 1 asked (openai/gpt-oss-20b): Delete the bread task
-   INFO tool call: list_tasks {'search': 'bread', ...}
+   INFO user 1 tool call: list_tasks {'search': 'bread', ...}
    INFO approval asked: Delete task "Buy bread"
    INFO user 1 clicked approve: Delete task "Buy bread"
-   INFO tool call: delete_task {'task_id': 42}
+   INFO user 1 tool call: delete_task {'task_id': 42}
    ```
 
 ### Login

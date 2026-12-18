@@ -31,13 +31,23 @@ def get_agent(user_id, model):
     return build_agent(user_id, checkpointer=InMemorySaver(), model=model)
 
 
+class OneLineFormatter(logging.Formatter):
+    # Every log entry stays on one line. Without this, a chat message or task title
+    # with a newline in it could add a fake line to the log, like "user 7 clicked approve".
+    def format(self, record):
+        return super().format(record).replace("\r", "\\r").replace("\n", "\\n")
+
+
 # Logs: what the user did and which tools the agent ran, written to the terminal
 # and to logs/taskbot.log (git ignores it: it contains task titles).
 # cache_resource runs this once, not on every rerun, so lines aren't written twice.
 @st.cache_resource
 def setup_logging():
+    # Clearing Streamlit's cache runs this again: don't add a second set of handlers
+    if log.handlers:
+        return
     Path("logs").mkdir(exist_ok=True)
-    formatter = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+    formatter = OneLineFormatter("%(asctime)s %(levelname)s %(message)s")
     for handler in (logging.StreamHandler(), logging.FileHandler("logs/taskbot.log")):
         handler.setFormatter(formatter)
         log.addHandler(handler)
@@ -130,7 +140,7 @@ def handle_result(result):
         log.info("approval asked: %s", "; ".join(request["description"] for request in requests))
     else:
         answer = result["messages"][-1].content
-        log.info("answer: %s", answer[:200].replace("\n", " "))
+        log.info("answer: %s", str(answer)[:200].replace("\n", " "))
         st.session_state.chat_history.append({"role": "assistant", "content": answer})
 
 
