@@ -6,18 +6,23 @@
 # The app shows it to the user, and resume_agent() continues with their answer.
 
 import asyncio
+import logging
 import re
 import sys
 import uuid
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import HumanInTheLoopMiddleware
+from langchain_core.callbacks import BaseCallbackHandler
 from langchain_groq import ChatGroq
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
 from sql_agent.config import GROQ_MODEL
+
+# Where the agent's log lines go. The app decides where they're written (see app.py).
+log = logging.getLogger("taskbot")
 
 SYSTEM_PROMPT = """
 You are a personal task assistant. You manage the user's to-do list using your tools:
@@ -128,6 +133,26 @@ def build_agent(user_id, db_name=None, checkpointer=None, model=GROQ_MODEL):
     return agent
 
 
+class ToolLogger(BaseCallbackHandler):
+    # LangChain calls these methods while the agent runs, so we can log every tool
+    # the agent actually runs. Update and delete only show up here after they're
+    # approved, because the approval pause happens before the tool is run.
+    def on_tool_start(self, serialized, input_str, **kwargs):
+        log.info("tool call: %s %s", serialized.get("name"), kwargs.get("inputs") or input_str)
+
+    def on_tool_end(self, output, **kwargs):
+        # MCP tools give back a list of blocks like [{"type": "text", "text": "Added: ..."}]
+        content = getattr(output, "content", output)
+        if isinstance(content, list):
+            content = " ".join(block.get("text", "") for block in content if isinstance(block, dict))
+        # Results can be long (a whole task list): log the start only, on one line
+        text = str(content).replace("\n", " | ")
+        log.info("tool result: %s -> %s", kwargs.get("name"), text[:200])
+
+    def on_tool_error(self, error, **kwargs):
+        log.warning("tool error: %s", error)
+
+
 def new_thread_id():
     # Each conversation gets its own id, so the agent keeps them apart
     return str(uuid.uuid4())
@@ -136,7 +161,7 @@ def new_thread_id():
 def ask_agent(agent, message, thread_id):
     # Send one message to the agent and wait until it finishes or pauses for approval.
     # The MCP tools are async, so the agent has to be run with ainvoke.
-    config = {"configurable": {"thread_id": thread_id}}
+    config = {"configurable": {"thread_id": thread_id}, "callbacks": [ToolLogger()]}
     return asyncio.run(
         agent.ainvoke({"messages": [{"role": "user", "content": message}]}, config)
     )
@@ -157,7 +182,7 @@ def resume_agent(agent, decisions, thread_id):
     #   {"type": "approve"}
     #   {"type": "reject", "message": "Keep this task"}
     # The result can contain another pause, if the agent wants to make more changes.
-    config = {"configurable": {"thread_id": thread_id}}
+    config = {"configurable": {"thread_id": thread_id}, "callbacks": [ToolLogger()]}
     return asyncio.run(
         agent.ainvoke(Command(resume={"decisions": decisions}), config)
     )

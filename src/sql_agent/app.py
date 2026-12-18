@@ -1,3 +1,6 @@
+import logging
+from pathlib import Path
+
 import streamlit as st
 from langgraph.checkpoint.memory import InMemorySaver
 
@@ -5,6 +8,7 @@ from sql_agent.agent import (
     ask_agent,
     build_agent,
     get_approval_requests,
+    log,
     new_thread_id,
     resume_agent,
 )
@@ -25,6 +29,23 @@ if GROQ_MODEL not in MODELS:
 @st.cache_resource
 def get_agent(user_id, model):
     return build_agent(user_id, checkpointer=InMemorySaver(), model=model)
+
+
+# Logs: what the user did and which tools the agent ran, written to the terminal
+# and to logs/taskbot.log (git ignores it: it contains task titles).
+# cache_resource runs this once, not on every rerun, so lines aren't written twice.
+@st.cache_resource
+def setup_logging():
+    Path("logs").mkdir(exist_ok=True)
+    formatter = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+    for handler in (logging.StreamHandler(), logging.FileHandler("logs/taskbot.log")):
+        handler.setFormatter(formatter)
+        log.addHandler(handler)
+    log.setLevel(logging.INFO)
+    log.propagate = False  # don't also send them to Streamlit's own logging
+
+
+setup_logging()
 
 
 # One database connection for the whole app, as the limited user
@@ -56,7 +77,9 @@ if "user_id" not in st.session_state:
             email=st.user.get("email", ""),
             email_verified=st.user.get("email_verified"),
         )
+        log.info("user %s logged in", st.session_state.user_id)
     except LoginError as error:
+        log.warning("login refused: %s", error)
         st.error(str(error))
         st.button("Log out", on_click=st.logout)
         st.stop()
@@ -67,6 +90,7 @@ def start_new_chat():
     st.session_state.chat_history = []
     st.session_state.pending = []
     st.session_state.thread_id = new_thread_id()
+    log.info("user %s switched to %s (new chat)", st.session_state.user_id, st.session_state.model)
 
 
 with st.sidebar:
@@ -103,8 +127,10 @@ def handle_result(result):
     requests = get_approval_requests(result)
     if requests:
         st.session_state.pending = requests
+        log.info("approval asked: %s", "; ".join(request["description"] for request in requests))
     else:
         answer = result["messages"][-1].content
+        log.info("answer: %s", answer[:200].replace("\n", " "))
         st.session_state.chat_history.append({"role": "assistant", "content": answer})
 
 
@@ -133,6 +159,7 @@ if st.session_state.pending:
 
         # Keep a record of the decision in the chat
         changes = ", ".join(request["description"] for request in st.session_state.pending)
+        log.info("user %s clicked %s: %s", st.session_state.user_id, decision["type"], changes)
         st.session_state.chat_history.append({"role": "user", "content": f"{note}: {changes}"})
 
         # One answer for each change it asked about, in the same order
@@ -151,6 +178,7 @@ user_query = st.chat_input("What are you up to?", disabled=bool(st.session_state
 if user_query:
     st.session_state.chat_history.append({"role": "user", "content": user_query})
     st.chat_message("user").markdown(user_query)
+    log.info("user %s asked (%s): %s", st.session_state.user_id, st.session_state.model, user_query)
 
     with st.spinner("Processing..."):
         # We only send the new message.

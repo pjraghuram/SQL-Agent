@@ -14,3 +14,6 @@ wheels/
 
 *.code-workspace
 .streamlit/secrets.toml
+
+# App logs (contain task titles)
+logs/

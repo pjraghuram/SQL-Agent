@@ -135,6 +135,14 @@ The evals test the agent. The five files at the top of `tests/` test the databas
    uv run streamlit run src/sql_agent/app.py
    ```
    The sidebar has a **Model** picker (`gpt-oss-120b`, `gpt-oss-20b`, `qwen3.8-27b`), handy for comparing models by hand. Switching models starts a new chat.
+   The app logs what happens to the terminal and to `logs/taskbot.log` (ignored by git): each message, the model used, every tool the agent runs with its inputs and result, approval cards, and Approve / Reject clicks. For example:
+   ```
+   INFO user 1 asked (openai/gpt-oss-20b): Delete the bread task
+   INFO tool call: list_tasks {'search': 'bread', ...}
+   INFO approval asked: Delete task "Buy bread"
+   INFO user 1 clicked approve: Delete task "Buy bread"
+   INFO tool call: delete_task {'task_id': 42}
+   ```
 
 ### Login
 
