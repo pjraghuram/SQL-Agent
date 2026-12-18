@@ -8,16 +8,23 @@ from sql_agent.agent import (
     new_thread_id,
     resume_agent,
 )
+from sql_agent.config import GROQ_MODEL
 from sql_agent.db import get_engine
 from sql_agent.users import LoginError, get_or_create_user
+
+# The Groq models that can call tools, for the sidebar picker.
+# The default (GROQ_MODEL from .env, or gpt-oss-120b) is always in the list.
+MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
+if GROQ_MODEL not in MODELS:
+    MODELS.insert(0, GROQ_MODEL)
 
 
 # Streamlit runs this whole file again every time the user does something
 # (sends a message, clicks a button). cache_resource makes sure we only build
-# each user's agent once, and keeps one agent per user_id.
+# each agent once, and keeps one agent per user and model.
 @st.cache_resource
-def get_agent(user_id):
-    return build_agent(user_id, checkpointer=InMemorySaver())
+def get_agent(user_id, model):
+    return build_agent(user_id, checkpointer=InMemorySaver(), model=model)
 
 
 # One database connection for the whole app, as the limited user
@@ -54,11 +61,29 @@ if "user_id" not in st.session_state:
         st.button("Log out", on_click=st.logout)
         st.stop()
 
+def start_new_chat():
+    # Runs when another model is picked. Each model's agent has its own memory,
+    # so the new one wouldn't know this chat: start a fresh one instead.
+    st.session_state.chat_history = []
+    st.session_state.pending = []
+    st.session_state.thread_id = new_thread_id()
+
+
 with st.sidebar:
     st.markdown(f"Logged in as **{st.user.get('email')}**")
     st.button("Log out", on_click=st.logout)
+    # Can't switch while a change is waiting for approval: that pause belongs to this model's agent
+    st.selectbox(
+        "Model",
+        MODELS,
+        index=MODELS.index(GROQ_MODEL),
+        key="model",
+        on_change=start_new_chat,
+        disabled=bool(st.session_state.get("pending")),
+        help="Switching models starts a new chat.",
+    )
 
-agent = get_agent(st.session_state.user_id)
+agent = get_agent(st.session_state.user_id, st.session_state.model)
 
 # Things we want to keep for this browser tab between reruns
 if "chat_history" not in st.session_state:

@@ -33,7 +33,7 @@ The agent has no database connection of its own. It starts `server.py` as a sepa
 
 ## Stack
 
-- **LLM:** Groq (`openai/gpt-oss-120b` by default)
+- **LLM:** Groq (`openai/gpt-oss-120b` by default; `gpt-oss-20b` and `qwen3.8-27b` can be picked in the app)
 - **Agent:** LangChain `create_agent` (LangGraph under the hood), with `InMemorySaver` for conversation memory
 - **Human in the loop:** LangChain's `HumanInTheLoopMiddleware`, which pauses with a LangGraph `interrupt` and continues with `Command(resume=...)`
 - **Tools:** MCP server built with FastMCP, loaded into LangChain with `langchain-mcp-adapters`
@@ -134,6 +134,7 @@ The evals test the agent. The five files at the top of `tests/` test the databas
    ```bash
    uv run streamlit run src/sql_agent/app.py
    ```
+   The sidebar has a **Model** picker (`gpt-oss-120b`, `gpt-oss-20b`, `qwen3.8-27b`), handy for comparing models by hand. Switching models starts a new chat.
 
 ### Login
 

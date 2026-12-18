@@ -105,11 +105,12 @@ def load_tools(user_id, db_name=None):
     return asyncio.run(client.get_tools())
 
 
-def build_agent(user_id, db_name=None, checkpointer=None):
+def build_agent(user_id, db_name=None, checkpointer=None, model=GROQ_MODEL):
     # One agent per user: its tools only ever see this user's tasks.
+    # model: which Groq model to use (the app's sidebar lets you pick one).
     # Groq's free plan limits how much we can send per minute. When we hit it,
     # Groq says "try again in a moment", so retry a few times instead of failing.
-    llm = ChatGroq(model=GROQ_MODEL, max_retries=6)
+    llm = ChatGroq(model=model, max_retries=6)
     tools = load_tools(user_id, db_name)
 
     # The checkpointer is the agent's memory. Pausing for approval needs it:
