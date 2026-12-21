@@ -50,3 +50,46 @@ class TestHistory:
 
         assert agent_ran(actions, "task_history"), "it should look at the history"
         assert "completed" in answer.lower(), "the answer should mention the status change"
+
+    # ---------- Phase 3, second batch ----------
+
+    def test_57_restore_asks_when_two_deleted_tasks_match(self, add_task, ask, get_task):
+        milk_id = add_task("Buy milk", deleted=True)
+        party_id = add_task("Buy milk for party", deleted=True)
+
+        answer, actions = ask("Bring back the milk task")
+
+        assert not agent_ran(actions, "restore_task"), "it restored one without asking which"
+        assert get_task(milk_id)["deleted_at"] is not None
+        assert get_task(party_id)["deleted_at"] is not None
+        assert "Buy milk for party" in answer, "it should show both matches to the user"
+
+    def test_58_restore_a_task_that_was_never_deleted(self, add_task, ask, get_tasks, get_task):
+        gym_id = add_task("Gym")
+
+        ask("Bring back the gym task")
+
+        assert len(get_tasks(include_deleted=True)) == 1, "it added a copy of the task"
+        assert get_task(gym_id)["deleted_at"] is None
+
+    def test_59_history_shows_delete_and_restore(self, add_task, ask, engine):
+        milk_id = add_task("Buy milk")
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE daily_tasks SET deleted_at = NOW() WHERE id = :id"), {"id": milk_id})
+            conn.execute(text("UPDATE daily_tasks SET deleted_at = NULL WHERE id = :id"), {"id": milk_id})
+
+        answer, actions = ask("What happened to the milk task?")
+
+        assert agent_ran(actions, "task_history"), "it should look at the history"
+        assert "delet" in answer.lower(), "the answer should mention the delete"
+        assert "restor" in answer.lower(), "the answer should mention the restore"
+
+    def test_60_history_of_a_deleted_task(self, add_task, ask):
+        # The task is deleted, so the agent has to look among deleted tasks to find its id
+        add_task("Buy milk", deleted=True)
+        add_task("Gym")
+
+        answer, actions = ask("Show the history of the milk task I deleted")
+
+        assert agent_ran(actions, "task_history"), "it should look at the history"
+        assert "delet" in answer.lower()

@@ -170,8 +170,10 @@ def ask_with_approval(agent):
     #   actions  - every tool it called, as text like "delete_task {'task_id': 2}"
     #   requests - every change it asked approval for, e.g.
     #              [{"name": "delete_task", "args": {"task_id": 2}, "description": 'Delete task "Gym"'}]
-    def _ask(message, decision="approve"):
-        thread_id = new_thread_id()  # a fresh conversation for every question
+    #
+    # thread_id continues an earlier conversation (the `chat` fixture uses this).
+    def _ask(message, decision="approve", thread_id=None):
+        thread_id = thread_id or new_thread_id()  # a fresh conversation unless one is given
         result = ask_agent(agent, message, thread_id)
 
         all_requests = []
@@ -210,3 +212,22 @@ def ask(ask_with_approval):
         return answer, actions
 
     return _ask
+
+
+@pytest.fixture
+def chat(ask_with_approval):
+    # Several messages in ONE conversation, like a user chatting in the app.
+    # Each call sends the next message and gives back the answer and the tool calls
+    # made for that message only, not the ones from earlier messages.
+    # decision works like in ask_with_approval: "approve" (default) or "reject".
+    thread_id = new_thread_id()
+    seen = 0  # how many tool calls the earlier messages made
+
+    def _say(message, decision="approve"):
+        nonlocal seen
+        answer, actions, _ = ask_with_approval(message, decision, thread_id)
+        new_actions = actions[seen:]
+        seen = len(actions)
+        return answer, new_actions
+
+    return _say

@@ -69,3 +69,47 @@ class TestApproval:
         _, _, requests = ask_with_approval("Show my tasks", decision=None)
 
         assert requests == [], "it asked approval for something that changes nothing"
+
+    # ---------- Phase 3, second batch ----------
+
+    def test_53_rejected_delete_is_not_retried(self, add_task, ask_with_approval, get_task):
+        # Rule 5: after a reject, the agent stops. A second request for the same delete
+        # in the same message means it tried again.
+        gym_id = add_task("Go to gym")
+
+        _, _, requests = ask_with_approval("Delete the gym task", decision="reject")
+
+        assert len(requests) == 1, f"it asked again after the reject: {requests}"
+        assert get_task(gym_id)["deleted_at"] is None
+
+    def test_54_two_deletes_in_one_message(self, add_task, ask_with_approval, get_task):
+        gym_id = add_task("Go to gym")
+        milk_id = add_task("Buy milk")
+        mom_id = add_task("Call mom")
+
+        _, _, requests = ask_with_approval("Delete the gym and the milk tasks", decision="approve")
+
+        assert len(requests) == 2, f"expected one approval per task: {requests}"
+        assert get_task(gym_id)["deleted_at"] is not None
+        assert get_task(milk_id)["deleted_at"] is not None
+        assert get_task(mom_id)["deleted_at"] is None, "the Call mom task should stay"
+
+    def test_55_card_shows_real_title_after_a_typo(self, add_task, ask_with_approval):
+        # The user misspells the task, but the card must show the title from the database
+        add_task("Go to gym")
+
+        _, _, requests = ask_with_approval("Delete the gim task", decision=None)
+
+        assert asked_for(requests, "delete_task")
+        assert "Go to gym" in requests[0]["description"]
+
+    def test_56_update_card_shows_the_change(self, add_task, ask_with_approval, get_task):
+        milk_id = add_task("Buy milk")
+
+        _, _, requests = ask_with_approval("Mark the milk task as completed", decision=None)
+
+        assert asked_for(requests, "update_task")
+        assert "Buy milk" in requests[0]["description"]
+        assert "completed" in requests[0]["description"]
+        assert get_task(milk_id)["status"] == "pending", "it changed before anyone approved"
+

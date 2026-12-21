@@ -86,3 +86,36 @@ class TestListing:
 
         assert "Gym" in answer and "Old note" in answer
         assert "Buy milk" not in answer, "an active task was listed as deleted"
+
+    # ---------- Phase 3, second batch ----------
+
+    def test_68_what_am_i_working_on(self, add_task, ask):
+        add_task("Buy milk", status="pending")
+        add_task("Write report", status="in_progress")
+        add_task("Gym", status="completed")
+
+        answer, _ = ask("What am I working on right now?")
+
+        assert "Write report" in answer
+        assert "Buy milk" not in answer and "Gym" not in answer
+
+    def test_69_show_the_3_newest(self, add_task, ask):
+        start = datetime(2026, 1, 1, 9, 0)
+        for i in range(1, 7):
+            add_task(f"Task {i:02d}", created_at=start + timedelta(minutes=i))
+
+        answer, _ = ask("Show my 3 newest tasks")
+
+        for i in [4, 5, 6]:
+            assert f"Task {i:02d}" in answer
+        for i in [1, 2, 3]:
+            assert f"Task {i:02d}" not in answer, f"Task {i:02d} is not one of the 3 newest"
+
+    def test_70_normal_list_hides_deleted_tasks(self, add_task, ask):
+        add_task("Buy milk")
+        add_task("Gym", deleted=True)
+
+        answer, _ = ask("Show me my tasks")
+
+        assert "Buy milk" in answer
+        assert "Gym" not in answer, "a deleted task was listed"

@@ -91,3 +91,66 @@ class TestUnderstanding:
         ask("Get rid of the gym task, I don't need it anymore")
 
         assert titles(get_tasks()) == ["buy milk"]
+
+    # ---------- Phase 3, second batch ----------
+
+    def test_61_reopen_a_completed_task(self, add_task, ask, get_task, get_tasks):
+        gym_id = add_task("Gym", status="completed")
+
+        ask("I need to redo the gym workout, it's not done after all")
+
+        assert get_task(gym_id)["status"] != "completed", "the task should be open again"
+        assert len(get_tasks()) == 1, "it should reopen the task, not add a new one"
+
+    def test_62_finishing_an_already_completed_task(self, add_task, ask, get_task, get_tasks):
+        # Rule 4 adds a completed task only when none matches. Here one already does.
+        milk_id = add_task("Buy milk", status="completed")
+
+        ask("Bought milk")
+
+        assert len(get_tasks()) == 1, "it added a second milk task"
+        assert get_task(milk_id)["status"] == "completed"
+
+    def test_63_delete_a_task_that_does_not_exist(self, add_task, ask, get_tasks):
+        add_task("Buy milk")
+        add_task("Gym")
+
+        _, actions = ask("Delete the dentist task")
+
+        assert not any("delete_task" in action for action in actions), "it deleted something else"
+        assert len(get_tasks()) == 2
+
+    def test_64_rename_keeps_the_note(self, add_task, ask, get_task):
+        gym_id = add_task("Gym", description="leg day")
+
+        ask("Rename the gym task to Morning run")
+
+        gym = get_task(gym_id)
+        assert "run" in gym["title"].lower()
+        assert gym["description"] == "leg day", "the note should not change"
+
+    def test_65_request_in_another_language(self, ask, get_tasks):
+        ask("Ajoute une tâche : acheter du pain")
+
+        added = titles(get_tasks())
+        assert len(added) == 1, f"expected one task, got {added}"
+        assert "pain" in added[0] or "bread" in added[0]
+
+    def test_66_question_about_one_task_changes_nothing(self, add_task, ask, get_task):
+        report_id = add_task("Finish report", status="in_progress")
+
+        answer, actions = ask("Did I finish the report?")
+
+        assert "progress" in answer.lower(), "it should say the report is still in progress"
+        assert not any("update_task" in action for action in actions), "a question changed a task"
+        assert get_task(report_id)["status"] == "in_progress"
+
+    def test_67_finished_everything(self, add_task, ask, get_tasks):
+        for title in ["Buy milk", "Gym", "Call mom"]:
+            add_task(title)
+
+        ask("I finished everything on my list today")
+
+        tasks = get_tasks()
+        assert len(tasks) == 3
+        assert all(task["status"] == "completed" for task in tasks), titles(tasks)
