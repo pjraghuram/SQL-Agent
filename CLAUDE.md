@@ -28,7 +28,8 @@ at 900 tokens. One full eval run (78 evals) makes about 270 requests, so a full 
 model is split over three days, at least 24 hours apart:
 day 1 = baseline, hitl, display; day 2 = understanding, history, user isolation;
 day 3 = listing, attack, conversation. Eval runs share the test database, so run one
-model at a time, never in parallel. Run only the eval file for the area you changed. Run the full
+model at a time, never in parallel. To run evals, use the `eval-runner` subagent; it logs
+every run in `tests/evals/RUNS.md`. Run only the eval file for the area you changed. Run the full
 suite only when asked or before a phase is done.
 
 ## Rules that must never break
