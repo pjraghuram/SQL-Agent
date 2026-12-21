@@ -121,7 +121,10 @@ def build_agent(user_id, db_name=None, checkpointer=None, model=GROQ_MODEL):
     # model: which Groq model to use (the app's sidebar lets you pick one).
     # Groq's free plan limits how much we can send per minute. When we hit it,
     # Groq says "try again in a moment", so retry a few times instead of failing.
-    llm = ChatGroq(model=model, max_retries=6)
+    # Groq rejects qwen requests that may answer with more than 1000 tokens,
+    # so cap its answers below that. The other models keep Groq's default.
+    max_tokens = 900 if model.startswith("qwen/") else None
+    llm = ChatGroq(model=model, max_retries=6, max_tokens=max_tokens)
     tools = load_tools(user_id, db_name)
 
     # The checkpointer is the agent's memory. Pausing for approval needs it:

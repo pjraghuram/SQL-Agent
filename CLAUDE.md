@@ -21,10 +21,14 @@ typed MCP tools, with human approval before changes. See README.md for the full 
 - Evals (uses Groq): `uv run pytest tests/evals/<file>.py -v`; pick a model with `GROQ_MODEL=openai/gpt-oss-20b`
 - Skill zip: see README "Using it as an agent skill"; output is `dist/taskbot-skill.zip`
 
-**Groq budget (free plan):** `gpt-oss-120b` allows 200k tokens a day. `gpt-oss-20b` and
-`qwen3.8-27b` allow 100 requests a day each, counted over the last 24 hours (not reset at
-midnight), and one full eval run makes about 100 requests, so keep about 24 hours between
-full runs on the same model. Run only the eval file for the area you changed. Run the full
+**Groq budget (free plan):** all three models (`gpt-oss-120b`, `gpt-oss-20b`, `qwen3.8-27b`)
+allow 100 requests a day each, counted over the last 24 hours (not reset at midnight).
+`qwen3.8-27b` also allows at most 1000 output tokens a minute, so its answers are capped
+at 900 tokens. One full eval run (78 evals) makes about 270 requests, so a full run on one
+model is split over three days, at least 24 hours apart:
+day 1 = baseline, hitl, display; day 2 = understanding, history, user isolation;
+day 3 = listing, attack, conversation. Eval runs share the test database, so run one
+model at a time, never in parallel. Run only the eval file for the area you changed. Run the full
 suite only when asked or before a phase is done.
 
 ## Rules that must never break
