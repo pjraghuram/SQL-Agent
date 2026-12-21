@@ -53,6 +53,11 @@ def add_task(engine, user_id, title, description=None, status="pending"):
 def list_tasks(engine, user_id, status=None, search=None, limit=10, deleted=False):
     limit = max(1, min(limit, MAX_TASKS))
 
+    # In LIKE, % means "anything" and _ means "any one letter". Put a backslash
+    # in front of them (and of backslash itself) so a search for "100%" finds that text.
+    if search is not None:
+        search = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
     # Each filter is optional: if it's None, that line matches every task.
     # deleted=False shows the normal list, deleted=True shows only deleted tasks.
     with engine.connect() as conn:
@@ -83,8 +88,10 @@ def list_tasks(engine, user_id, status=None, search=None, limit=10, deleted=Fals
 def update_task(engine, user_id, task_id, title=None, description=None, status=None):
     if title is None and description is None and status is None:
         return "Error: nothing to change."
-    if title is not None and not title.strip():
-        return "Error: the title can't be empty."
+    if title is not None:
+        title = title.strip()  # the same as add_task
+        if not title:
+            return "Error: the title can't be empty."
 
     # COALESCE keeps the old value when we pass None for a field
     with engine.begin() as conn:
