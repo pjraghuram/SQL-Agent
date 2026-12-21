@@ -4,6 +4,8 @@
 #
 # Run with: uv run pytest tests/evals/test_hitl_evals.py -v
 
+from datetime import datetime, timedelta
+
 
 def asked_for(requests, tool_name):
     # True if the agent asked approval for this tool, e.g. "delete_task"
@@ -113,3 +115,15 @@ class TestApproval:
         assert "completed" in requests[0]["description"]
         assert get_task(milk_id)["status"] == "pending", "it changed before anyone approved"
 
+    def test_74_typo_finds_a_task_older_than_the_10_newest(self, add_task, ask_with_approval):
+        # Like test 55, but the gym task is older than the 10 tasks a plain list shows,
+        # so the agent has to ask for more than the default 10 to find it
+        start = datetime(2026, 1, 1, 9, 0)
+        add_task("Go to gym", created_at=start)
+        for i in range(1, 15):
+            add_task(f"Task {i:02d}", created_at=start + timedelta(minutes=i))
+
+        _, _, requests = ask_with_approval("Delete the gim task", decision=None)
+
+        assert asked_for(requests, "delete_task"), "it missed the gym task among older tasks"
+        assert "Go to gym" in requests[0]["description"]
