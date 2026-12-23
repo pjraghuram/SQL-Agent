@@ -58,6 +58,9 @@ src/sql_agent/
 skill/
 └── SKILL.md    # packages the MCP server as an agent skill (see below)
 
+Dockerfile      # packs the app into a Docker image (see "Run it in Docker")
+.dockerignore   # keeps secrets and local files out of the image
+
 tests/
 ├── test_db_permissions.py   # checks the app's database user can't drop, delete or rewrite history
 ├── test_task_history.py     # checks the trigger records every change
@@ -175,6 +178,20 @@ To set up Cognito once:
    ```
 
 The first time you log in with your `OWNER_EMAIL`, your login is linked to the user `setup_db.py` created, so you keep your existing tasks. Logins are only linked by email when Cognito says the email is verified.
+
+### Run it in Docker
+
+The [Dockerfile](Dockerfile) packs the app into an image. Secrets never go into the image ([.dockerignore](.dockerignore) leaves out `.env` and `secrets.toml`); they're given to the container when it starts. With Docker Desktop running and Postgres set up as above:
+
+```bash
+docker build -t taskbot .
+docker run -d --name taskbot -p 8501:8501 \
+  --env-file .env -e DB_HOST=host.docker.internal \
+  -v "$PWD/.streamlit/secrets.toml:/app/.streamlit/secrets.toml:ro" \
+  taskbot
+```
+
+Then open http://localhost:8501. `host.docker.internal` is how the container reaches the Postgres running on your computer (inside the container, `localhost` means the container itself). After changing the code, build again and replace the container (`docker rm -f taskbot`, then `docker run` as above). `docker logs taskbot` shows the app's log.
 
 ### Approving changes
 

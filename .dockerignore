@@ -1,0 +1,22 @@
+# Things Docker must never copy into the image.
+
+# Secrets: given to the container when it starts, never stored in the image.
+.env
+.streamlit/secrets.toml
+
+# Built on the Mac; the image builds its own.
+.venv
+__pycache__
+*.py[oc]
+.pytest_cache
+.ruff_cache
+dist
+
+# Not needed to run the app.
+.git
+.claude
+logs
+notes
+tests
+skill
+*.code-workspace
