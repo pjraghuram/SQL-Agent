@@ -7,6 +7,7 @@
 
 import asyncio
 import logging
+import os
 import re
 import sys
 import uuid
@@ -97,6 +98,11 @@ NEEDS_APPROVAL = {
 }
 
 
+# What the MCP server needs to reach the database as the limited user.
+# Not the Groq key or the admin password: the server doesn't use them.
+DB_SETTINGS = ["DB_USER", "DB_PASSWORD", "DB_HOST", "DB_PORT", "DB_NAME"]
+
+
 def load_tools(user_id, db_name=None):
     # How to start our MCP server: the same as typing "python -m sql_agent.server --user-id 1".
     # The user id goes to the server here, outside the conversation, so the AI never sees it.
@@ -104,6 +110,9 @@ def load_tools(user_id, db_name=None):
         "command": sys.executable,  # the Python that's running this code (our .venv)
         "args": ["-m", "sql_agent.server", "--user-id", str(user_id)],
         "transport": "stdio",
+        # The server doesn't inherit our settings, so hand it the database ones.
+        # Without this it only works where it can read .env (not in Docker or on AWS).
+        "env": {key: os.environ[key] for key in DB_SETTINGS if key in os.environ},
     }
 
     # Tell the server which database to use. The tests pass the test database here.
