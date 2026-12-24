@@ -13,6 +13,7 @@ from langgraph.graph import START, MessagesState, StateGraph
 from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
 
+from sql_agent.agent import chat_belongs_to, load_chat, user_thread_id
 from sql_agent.db import get_engine
 from sql_agent.memory import open_memory
 from sql_agent.setup_db import TEST_DB_NAME, setup
@@ -72,3 +73,37 @@ def test_limited_user_cannot_delete_memory(sql):
         with engine.begin() as conn:
             conn.execute(text(sql))
     engine.dispose()
+
+
+def test_a_saved_chat_can_be_shown_again():
+    # After a restart the app redraws the chat from memory: questions and answers, in order
+    config = {"configurable": {"thread_id": str(uuid.uuid4())}}
+    memory = open_memory(TEST_DB_NAME)
+    graph = echo_graph(memory)
+    asyncio.run(graph.ainvoke({"messages": [("user", "hi")]}, config))
+    asyncio.run(graph.ainvoke({"messages": [("user", "list my tasks")]}, config))
+
+    memory.conn.close()
+
+    memory = open_memory(TEST_DB_NAME)  # as after a restart
+    history, pending = load_chat(echo_graph(memory), config["configurable"]["thread_id"])
+    memory.conn.close()
+
+    assert history == [
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "content": "echo: hi"},
+        {"role": "user", "content": "list my tasks"},
+        {"role": "assistant", "content": "echo: list my tasks"},
+    ]
+    assert pending == []  # nothing waiting for approval
+
+
+def test_a_chat_id_belongs_to_one_user():
+    # The chat id is in the page address, so anyone could type in someone else's.
+    # The app only opens a chat whose id starts with the logged-in user's id.
+    mine = user_thread_id(1)
+    assert chat_belongs_to(mine, 1)
+    assert not chat_belongs_to(mine, 12)  # "1-..." isn't user 12's
+    assert not chat_belongs_to(user_thread_id(12), 1)
+    assert not chat_belongs_to(None, 1)
+    assert not chat_belongs_to("", 1)

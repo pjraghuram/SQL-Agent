@@ -181,6 +181,31 @@ def new_thread_id():
     return str(uuid.uuid4())
 
 
+def user_thread_id(user_id):
+    # A chat id that starts with its user's id, like "7-3f2a...". The app keeps it in the
+    # page address so a refresh or restart finds the chat again, and only opens it for that user.
+    return f"{user_id}-{new_thread_id()}"
+
+
+def chat_belongs_to(thread_id, user_id):
+    return bool(thread_id) and thread_id.startswith(f"{user_id}-")
+
+
+def load_chat(agent, thread_id):
+    # Read a saved chat back from memory, to show it again after a refresh or restart:
+    # the questions and final answers (not the tool calls in between), and any
+    # changes still waiting for approval.
+    state = agent.get_state({"configurable": {"thread_id": thread_id}})
+    history = []
+    for message in state.values.get("messages", []):
+        if message.type == "human":
+            history.append({"role": "user", "content": message.content})
+        elif message.type == "ai" and message.content and not message.tool_calls:
+            history.append({"role": "assistant", "content": message.content})
+    pending = state.interrupts[0].value["action_requests"] if state.interrupts else []
+    return history, pending
+
+
 def ask_agent(agent, message, thread_id, callbacks=None):
     # Send one message to the agent and wait until it finishes or pauses for approval.
     # The MCP tools are async, so the agent has to be run with ainvoke.

@@ -10,10 +10,12 @@ from langchain_core.callbacks import BaseCallbackHandler
 from sql_agent.agent import (
     ask_agent,
     build_agent,
+    chat_belongs_to,
     get_approval_requests,
+    load_chat,
     log,
-    new_thread_id,
     resume_agent,
+    user_thread_id,
 )
 from sql_agent.config import GROQ_MODEL
 from sql_agent.db import get_engine
@@ -153,11 +155,11 @@ if "user_id" not in st.session_state:
 
 
 def start_new_chat():
-    # Runs on "New chat", and when another model is picked: each model's agent has
-    # its own memory, so the new one wouldn't know this chat.
+    # Runs on "New chat", and when another model is picked
     st.session_state.chat_history = []
     st.session_state.pending = []
-    st.session_state.thread_id = new_thread_id()
+    st.session_state.thread_id = user_thread_id(st.session_state.user_id)
+    st.query_params["chat"] = st.session_state.thread_id
     log.info(
         "user %s started a new chat (%s)",
         st.session_state.user_id,
@@ -189,13 +191,23 @@ with account.popover("", icon=":material/account_circle:", help="Account"):
 
 agent = get_agent(st.session_state.user_id, st.session_state.model)
 
+# The chat in this tab. Its id is kept in the page address (?chat=...), so after a
+# refresh, or when the app restarts, the same chat is found in memory and shown again,
+# with any change still waiting for approval. Only the logged-in user's own chat is
+# opened: a link to someone else's chat starts a new one instead.
+if "thread_id" not in st.session_state:
+    saved_chat = st.query_params.get("chat")
+    if chat_belongs_to(saved_chat, st.session_state.user_id):
+        st.session_state.thread_id = saved_chat
+        st.session_state.chat_history, st.session_state.pending = load_chat(agent, saved_chat)
+        log.info("user %s reopened a saved chat", st.session_state.user_id)
+    else:
+        st.session_state.thread_id = user_thread_id(st.session_state.user_id)
+    st.query_params["chat"] = st.session_state.thread_id
+
 # Things we want to keep for this browser tab between reruns
 if "chat_history" not in st.session_state:
     st.session_state.chat_history = []
-
-# Each tab gets its own id, so the agent keeps separate memory for each user
-if "thread_id" not in st.session_state:
-    st.session_state.thread_id = new_thread_id()
 
 # Changes the agent is waiting for the user to approve (empty when it isn't waiting)
 if "pending" not in st.session_state:
