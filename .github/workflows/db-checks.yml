@@ -37,6 +37,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2  # this action has no "v10" shortcut tag
       - run: uv sync --frozen
       - run: uv run pytest tests --ignore=tests/evals -v
