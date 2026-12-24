@@ -27,7 +27,6 @@ Taskbot is a LangChain agent backed by PostgreSQL. It is built around one questi
 - [The MCP server](#the-mcp-server)
 - [Data model](#data-model)
 - [Project structure](#project-structure)
-- [Roadmap](#roadmap)
 
 ## How it works
 
@@ -367,16 +366,6 @@ skill/            # the MCP server packaged as an agent skill
 .github/workflows/db-checks.yml  # CI
 Dockerfile, deploy.sh            # container image and one-command deploy
 ```
-
-## Roadmap
-
-| Phase | | |
-|---|---|---|
-| 0. Baseline evals | ✅ | 12 evals measuring a raw SQL agent, including attacks |
-| 1. Typed tools + guardrails | ✅ | MCP server, limited database user, soft delete, history trigger |
-| 2. Human in the loop | ✅ | Approve / Reject for every update and delete |
-| 3. Larger eval suite | In progress | 78 evals; comparing three models |
-| 4. Cloud | Mostly done | Login and multiple users, Docker, AWS (EC2, RDS, HTTPS), CI, persistent chat memory. Next: secrets in AWS SSM, row-level security |
 
 ## License
 
