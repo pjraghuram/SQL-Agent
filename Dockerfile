@@ -20,6 +20,10 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
 RUN uv sync --frozen --no-dev
 
+
+# The app's look (colors, fonts). Only this file: secrets.toml is mounted at run time.
+COPY .streamlit/config.toml ./.streamlit/config.toml
+
 # Run as a normal user, not root, so a bug in the app can't change the system.
 RUN useradd --create-home taskbot && mkdir logs && chown taskbot logs
 USER taskbot
