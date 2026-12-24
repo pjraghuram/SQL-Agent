@@ -1,7 +1,9 @@
 import logging
 from pathlib import Path
+from urllib.parse import urlencode
 
 import streamlit as st
+import streamlit.web.server.starlette.starlette_auth_routes as streamlit_auth
 from langgraph.checkpoint.memory import InMemorySaver
 
 from sql_agent.agent import (
@@ -29,6 +31,21 @@ if GROQ_MODEL not in MODELS:
 @st.cache_resource
 def get_agent(user_id, model):
     return build_agent(user_id, checkpointer=InMemorySaver(), model=model)
+
+
+# Log out of Cognito too, not just the app. st.logout asks the login provider to
+# send the user back with the standard "post_logout_redirect_uri", but Cognito
+# ignores that and shows an "Invalid request" page. Cognito wants "logout_uri":
+# the app's home page, which must be one of the app client's allowed sign-out URLs.
+# Checked against Streamlit 1.67 (uv.lock); recheck after upgrading Streamlit.
+def cognito_logout_url(
+    end_session_endpoint, client_id, post_logout_redirect_uri, id_token=None
+):
+    home = post_logout_redirect_uri.removesuffix("/oauth2callback")
+    return f"{end_session_endpoint}?{urlencode({'client_id': client_id, 'logout_uri': home})}"
+
+
+streamlit_auth.build_logout_url = cognito_logout_url
 
 
 class OneLineFormatter(logging.Formatter):
