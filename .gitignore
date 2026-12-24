@@ -17,3 +17,9 @@ wheels/
 
 # App logs (contain task titles)
 logs/
+
+# Server details for deploy.sh
+deploy.env
+
+# Local eval run log (kept by the eval-runner subagent)
+tests/evals/RUNS.md

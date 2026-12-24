@@ -6,12 +6,19 @@
 # new image, swap the container, and check the app answers. The old app keeps
 # running until the new image is built, and if the build fails nothing changes.
 # Secrets stay on the server (.env, .streamlit/secrets.toml); this script has none.
+#
+# Which server to use is read from deploy.env (not in git), for example:
+#   SERVER="ec2-user@203.0.113.10"
+#   KEY="$HOME/.ssh/your-key.pem"
+#   APP_URL="https://your-app.example.com"
 
 set -euo pipefail  # stop at the first error
 
-SERVER="ec2-user@3.132.192.8"
-KEY="$HOME/.ssh/taskbot-key.pem"
-APP_URL="https://3-132-192-8.sslip.io"
+if [ ! -f deploy.env ]; then
+  echo "deploy.env is missing. Create it with SERVER, KEY and APP_URL (see the top of this script)."
+  exit 1
+fi
+source deploy.env
 
 # The server builds what's on GitHub, so first make sure GitHub has this Mac's commits
 git fetch --quiet origin main
