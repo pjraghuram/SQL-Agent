@@ -17,7 +17,7 @@ from sql_agent.agent import (
     resume_agent,
     user_thread_id,
 )
-from sql_agent.config import GROQ_MODEL
+from sql_agent.config import GROQ_MODEL, safe_timezone
 from sql_agent.db import get_engine
 from sql_agent.memory import open_memory
 from sql_agent.users import LoginError, get_or_create_user
@@ -38,11 +38,11 @@ def get_memory():
 
 # Streamlit runs this whole file again every time the user does something
 # (sends a message, clicks a button). cache_resource makes sure we only build
-# each agent once, and keeps one agent per user and model.
+# each agent once, and keeps one agent per user, model and time zone.
 # While it builds, show a friendly line instead of Streamlit's "Running get_agent(...)".
 @st.cache_resource(show_spinner="Getting Taskbot ready...")
-def get_agent(user_id, model):
-    return build_agent(user_id, checkpointer=get_memory(), model=model)
+def get_agent(user_id, model, timezone):
+    return build_agent(user_id, checkpointer=get_memory(), model=model, timezone=timezone)
 
 
 # Log out of Cognito too, not just the app. st.logout asks the login provider to
@@ -195,7 +195,8 @@ with account.popover("", icon=":material/account_circle:", help="Account"):
     st.text(st.user.get("email"))
     st.button("Log out", on_click=st.logout)
 
-agent = get_agent(st.session_state.user_id, st.session_state.model)
+# Task times are shown in the browser's time zone (checked first: it comes from the browser)
+agent = get_agent(st.session_state.user_id, st.session_state.model, safe_timezone(st.context.timezone))
 
 # The chat in this tab. Its id is kept in the page address (?chat=...), so after a
 # refresh, or when the app restarts, the same chat is found in memory and shown again,

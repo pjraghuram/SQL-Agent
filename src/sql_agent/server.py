@@ -27,14 +27,16 @@ mcp = FastMCP("tasks")
 #              so the AI can't choose it or be talked into changing it.
 #   db_name    optional. DB_NAME from .env is used unless one is given
 #              (the tests start the server with the test database's name).
+#   --timezone the user's time zone, so task times are shown on their clock (UTC if not given)
 parser = argparse.ArgumentParser()
 parser.add_argument("--user-id", type=int, required=True)
+parser.add_argument("--timezone", default="UTC")
 parser.add_argument("db_name", nargs="?")
 startup = parser.parse_args()
 user_id = startup.user_id
 
 # The server opens its own database connection when it starts, as the limited user
-engine = get_engine(startup.db_name)
+engine = get_engine(startup.db_name, timezone=startup.timezone)
 
 
 # ---------- Tools ----------

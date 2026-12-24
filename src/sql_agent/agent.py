@@ -103,12 +103,12 @@ NEEDS_APPROVAL = {
 DB_SETTINGS = ["DB_USER", "DB_PASSWORD", "DB_HOST", "DB_PORT", "DB_NAME"]
 
 
-def load_tools(user_id, db_name=None):
+def load_tools(user_id, db_name=None, timezone="UTC"):
     # How to start our MCP server: the same as typing "python -m sql_agent.server --user-id 1".
     # The user id goes to the server here, outside the conversation, so the AI never sees it.
     server = {
         "command": sys.executable,  # the Python that's running this code (our .venv)
-        "args": ["-m", "sql_agent.server", "--user-id", str(user_id)],
+        "args": ["-m", "sql_agent.server", "--user-id", str(user_id), "--timezone", timezone],
         "transport": "stdio",
         # The server doesn't inherit our settings, so hand it the database ones.
         # Without this it only works where it can read .env (not in Docker or on AWS).
@@ -125,7 +125,8 @@ def load_tools(user_id, db_name=None):
     return asyncio.run(client.get_tools())
 
 
-def build_agent(user_id, db_name=None, checkpointer=None, model=GROQ_MODEL):
+def build_agent(user_id, db_name=None, checkpointer=None, model=GROQ_MODEL, timezone="UTC"):
+    # timezone: the user's, so the task times the agent sees are on their clock
     # One agent per user: its tools only ever see this user's tasks.
     # model: which Groq model to use (the app's sidebar lets you pick one).
     # Groq's free plan limits how much we can send per minute. When we hit it,
@@ -134,7 +135,7 @@ def build_agent(user_id, db_name=None, checkpointer=None, model=GROQ_MODEL):
     # so cap its answers below that. The other models keep Groq's default.
     max_tokens = 900 if model.startswith("qwen/") else None
     llm = ChatGroq(model=model, max_retries=6, max_tokens=max_tokens)
-    tools = load_tools(user_id, db_name)
+    tools = load_tools(user_id, db_name, timezone)
 
     # The checkpointer is the agent's memory. Pausing for approval needs it:
     # it saves where the agent stopped so it can carry on after the user answers.

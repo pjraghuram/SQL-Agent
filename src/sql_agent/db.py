@@ -1,6 +1,6 @@
 from sqlalchemy import create_engine
 
-from sql_agent.config import get_db_url
+from sql_agent.config import get_db_url, safe_timezone
 
 # The tables. setup_db.py creates them, and the tests use them too.
 #
@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS users(
     cognito_sub TEXT UNIQUE,
     -- Stored in lowercase only, so Raghu@x.com and raghu@x.com can't be two accounts
     email       TEXT UNIQUE NOT NULL CHECK (email = lower(email)),
-    created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at  TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS daily_tasks(
@@ -29,12 +29,12 @@ CREATE TABLE IF NOT EXISTS daily_tasks(
     title       TEXT NOT NULL,
     description TEXT,
     status      TEXT CHECK(status IN ('pending','in_progress','completed')) DEFAULT 'pending',
-    created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    deleted_at  TIMESTAMP
+    created_at  TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    deleted_at  TIMESTAMPTZ
 );
 
 -- deleted_at: NULL means the task is active, a date means it was deleted (soft delete)
-ALTER TABLE daily_tasks ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP;
+ALTER TABLE daily_tasks ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 
 -- user_id: who the task belongs to. setup_db.py makes it required (NOT NULL)
 -- after giving tasks from before users existed an owner.
@@ -50,11 +50,11 @@ CREATE TABLE IF NOT EXISTS task_history(
     title       TEXT NOT NULL,
     description TEXT,
     status      TEXT,
-    deleted_at  TIMESTAMP,
+    deleted_at  TIMESTAMPTZ,
 
     change_type TEXT NOT NULL CHECK(change_type IN ('created','updated','deleted','restored')),
-    valid_from  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    valid_to    TIMESTAMP,
+    valid_from  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    valid_to    TIMESTAMPTZ,
     is_current  BOOLEAN NOT NULL DEFAULT TRUE,
 
     UNIQUE (task_id, version)
@@ -62,6 +62,23 @@ CREATE TABLE IF NOT EXISTS task_history(
 
 -- Each task can only have one current version
 CREATE UNIQUE INDEX IF NOT EXISTS one_current_version ON task_history (task_id) WHERE is_current;
+
+-- Times are stored with their time zone (TIMESTAMPTZ), so each user can be shown
+-- them in their own. Older databases stored the clock time without one: convert those
+-- columns, reading the old times in the database's own time zone (New York on a
+-- laptop, UTC on AWS). A column that is already converted is left alone.
+DO $$
+DECLARE col RECORD;
+BEGIN
+    FOR col IN
+        SELECT table_name, column_name FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name IN ('users', 'daily_tasks', 'task_history')
+          AND data_type = 'timestamp without time zone'
+    LOOP
+        EXECUTE format('ALTER TABLE %I ALTER COLUMN %I TYPE TIMESTAMPTZ', col.table_name, col.column_name);
+    END LOOP;
+END $$;
 """
 
 # The trigger that fills in task_history.
@@ -129,8 +146,16 @@ WHERE id NOT IN (SELECT task_id FROM task_history);
 """
 
 
-def get_engine(db_name=None, admin=False):
+def get_engine(db_name=None, admin=False, timezone=None):
     # Connect to the database. The app always uses the limited user (admin=False).
     # The tables aren't created here, because the limited user isn't
     # allowed to create tables. Run setup_db.py once to create them.
-    return create_engine(get_db_url(db_name, admin))
+    url = get_db_url(db_name, admin)
+    if timezone is None:
+        return create_engine(url)
+
+    # Ask Postgres to give every time in this time zone (the MCP server passes the user's).
+    # The name goes into the connection settings, so only a real time zone is allowed.
+    if safe_timezone(timezone) != timezone:
+        raise ValueError(f"Not a time zone: {timezone!r}")
+    return create_engine(url, connect_args={"options": f"-c timezone={timezone}"})

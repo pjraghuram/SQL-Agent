@@ -1,4 +1,6 @@
 import os
+import re
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dotenv import load_dotenv
 from sqlalchemy import URL
@@ -9,6 +11,18 @@ from sqlalchemy import URL
 load_dotenv(override=True)
 
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+
+
+def safe_timezone(name):
+    # A user's time zone comes from their browser, so check it's a real one (like
+    # "America/New_York") before using it. Anything else becomes UTC.
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_+\-/]+", name):
+        return "UTC"
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        return "UTC"
+    return name
 
 
 def get_db_url(db_name=None, admin=False):
