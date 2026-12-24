@@ -181,10 +181,11 @@ def new_thread_id():
     return str(uuid.uuid4())
 
 
-def ask_agent(agent, message, thread_id):
+def ask_agent(agent, message, thread_id, callbacks=None):
     # Send one message to the agent and wait until it finishes or pauses for approval.
     # The MCP tools are async, so the agent has to be run with ainvoke.
-    config = {"configurable": {"thread_id": thread_id}}
+    # callbacks: extra listeners for this run only (the app uses one to show progress).
+    config = {"configurable": {"thread_id": thread_id}, "callbacks": callbacks or []}
     return asyncio.run(
         agent.ainvoke({"messages": [{"role": "user", "content": message}]}, config)
     )
@@ -200,12 +201,12 @@ def get_approval_requests(result):
     return interrupts[0].value["action_requests"]
 
 
-def resume_agent(agent, decisions, thread_id):
+def resume_agent(agent, decisions, thread_id, callbacks=None):
     # Carry on after a pause. decisions has one answer per request, in the same order:
     #   {"type": "approve"}
     #   {"type": "reject", "message": "Keep this task"}
     # The result can contain another pause, if the agent wants to make more changes.
-    config = {"configurable": {"thread_id": thread_id}}
+    config = {"configurable": {"thread_id": thread_id}, "callbacks": callbacks or []}
     return asyncio.run(
         agent.ainvoke(Command(resume={"decisions": decisions}), config)
     )

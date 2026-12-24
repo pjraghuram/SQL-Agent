@@ -1,11 +1,11 @@
 import logging
-import random
 import time
 from pathlib import Path
 from urllib.parse import urlencode
 
 import streamlit as st
 import streamlit.web.server.starlette.starlette_auth_routes as streamlit_auth
+from langchain_core.callbacks import BaseCallbackHandler
 from langgraph.checkpoint.memory import InMemorySaver
 
 from sql_agent.agent import (
@@ -30,7 +30,8 @@ if GROQ_MODEL not in MODELS:
 # Streamlit runs this whole file again every time the user does something
 # (sends a message, clicks a button). cache_resource makes sure we only build
 # each agent once, and keeps one agent per user and model.
-@st.cache_resource
+# While it builds, show a friendly line instead of Streamlit's "Running get_agent(...)".
+@st.cache_resource(show_spinner="Getting Taskbot ready...")
 def get_agent(user_id, model):
     return build_agent(user_id, checkpointer=InMemorySaver(), model=model)
 
@@ -174,7 +175,9 @@ model.selectbox(
 )
 new_chat.button("New chat", icon=":material/add:", on_click=start_new_chat, disabled=waiting)
 with account.popover("", icon=":material/account_circle:", help="Account"):
-    st.markdown(f"Logged in as **{st.user.get('email')}**")
+    # st.text, not st.markdown: Markdown turns an email address into a "send mail" link
+    st.caption("Logged in as")
+    st.text(st.user.get("email"))
     st.button("Log out", on_click=st.logout)
 
 agent = get_agent(st.session_state.user_id, st.session_state.model)
@@ -192,17 +195,40 @@ if "pending" not in st.session_state:
     st.session_state.pending = []
 
 
-# What the spinner says while the agent works: a different one each time
-SPINNER_TEXTS = [
-    "Querying your tasks...",
-    "Getting the details...",
-    "Checking your list...",
-    "Looking things up...",
-    "Sorting through your to-dos...",
-    "Working on it...",
-    "Pondering...",
-    "Tidying up...",
-]
+# What the progress line says while the agent runs each tool
+TOOL_STEPS = {
+    "list_tasks": "Querying your tasks...",
+    "add_task": "Adding your task...",
+    "update_task": "Updating your task...",
+    "delete_task": "Deleting your task...",
+    "restore_task": "Restoring your task...",
+    "task_history": "Checking the task's history...",
+}
+
+
+class ShowProgress(BaseCallbackHandler):
+    # LangChain calls these while the agent runs, so the progress line can say
+    # what it is really doing: which tool it runs, then that it's writing the answer.
+    run_inline = True  # run in Streamlit's own thread, so it is allowed to update the page
+
+    def __init__(self, status):
+        self.status = status
+
+    def on_tool_start(self, serialized, input_str, **kwargs):
+        self.status.update(label=TOOL_STEPS.get(serialized.get("name"), "Working on it..."))
+
+    def on_tool_end(self, output, **kwargs):
+        self.status.update(label="Writing the answer...")
+
+
+def run_with_progress(first_step, run):
+    # Show a progress line in a reply bubble while run(callbacks) works, then the answer
+    with bubble("assistant"):
+        progress = st.empty()
+        with progress.status(first_step) as status:
+            result = run([ShowProgress(status)])
+        progress.empty()  # the line goes away once the agent is done
+        handle_result(result)
 
 
 # Ready-made questions on the empty chat. Clicking one asks it, as if typed.
@@ -289,11 +315,10 @@ if st.session_state.pending:
         decisions = [decision] * len(st.session_state.pending)
         st.session_state.pending = []
 
-        # The reply goes in an assistant bubble: a spinner while it thinks, then the answer
-        with bubble("assistant"):
-            with st.spinner(random.choice(SPINNER_TEXTS)):
-                result = resume_agent(agent, decisions, st.session_state.thread_id)
-            handle_result(result)
+        run_with_progress(
+            "Working on it...",
+            lambda callbacks: resume_agent(agent, decisions, st.session_state.thread_id, callbacks),
+        )
 
         st.rerun()  # redraw the page with the new messages
 
@@ -313,11 +338,11 @@ if user_query:
         user_query,
     )
 
-    with bubble("assistant"):
-        with st.spinner(random.choice(SPINNER_TEXTS)):
-            # We only send the new message.
-            # The agent finds the earlier ones in its memory using the thread_id.
-            result = ask_agent(agent, user_query, st.session_state.thread_id)
-        handle_result(result)
+    # We only send the new message.
+    # The agent finds the earlier ones in its memory using the thread_id.
+    run_with_progress(
+        "Reading your question...",
+        lambda callbacks: ask_agent(agent, user_query, st.session_state.thread_id, callbacks),
+    )
 
     st.rerun()  # redraw the page: either the answer or the approval buttons
