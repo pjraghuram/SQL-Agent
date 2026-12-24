@@ -19,7 +19,7 @@ typed MCP tools, with human approval before changes. See README.md for the full 
 - MCP inspector: `uv run mcp dev src/sql_agent/server.py`
 - DB checks (no LLM, fast): `uv run pytest tests --ignore=tests/evals -v`
 - Evals (uses Groq): `uv run pytest tests/evals/<file>.py -v`; pick a model with `GROQ_MODEL=openai/gpt-oss-20b`
-- Skill zip: see README "Using it as an agent skill"; output is `dist/taskbot-skill.zip`
+- Skill zip: see README "The MCP server" (agent skill part); output is `dist/taskbot-skill.zip`
 
 **Groq budget (free plan):** all three models (`gpt-oss-120b`, `gpt-oss-20b`, `qwen3.8-27b`)
 allow 100 requests a day each, counted over the last 24 hours (not reset at midnight).
@@ -51,10 +51,11 @@ suite only when asked or before a phase is done.
 - Update README.md when behavior, commands, or eval counts change.
 
 ## Project status
-Phases 0–2 done (baseline evals → MCP + guardrails → HITL). Multiple users and
-Cognito login (planned for Phase 4) were done early: every query is scoped to the
-logged-in user, and task ids are hidden from users. 73 tests (28 evals, 45 DB checks)
-all pass. The app has a model picker and logs user actions and tool calls to
-`logs/taskbot.log`. The MCP server is also packaged as an agent skill (`skill/`).
-Phase 3 (larger eval suite) has started by comparing models on the existing evals;
-results go in the README once each model has two full runs. Then the rest of Phase 4 (cloud).
+Phases 0–2 done (baseline evals → MCP + guardrails → HITL). Multi-user Cognito login:
+every query is scoped to the logged-in user, and task ids are hidden from users.
+Tests: 78 evals (gpt-oss-120b passed all 78 in full run 1) and 82 DB checks.
+Phase 3 compares models on the evals; results go in the README once each model has
+two full runs. Phase 4 (cloud) is mostly done: Docker image, AWS EC2 + RDS + Caddy
+HTTPS, `./deploy.sh` (server details in the untracked `deploy.env`), chat memory in
+Postgres, times stored as TIMESTAMPTZ and shown in the browser's time zone, DB checks
+on GitHub Actions. Still open: secrets in SSM, row-level security.
