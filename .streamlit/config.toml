@@ -1,0 +1,16 @@
+# The "Focus" look: warm white page, slate text, one orange accent.
+# Not secret, so this file is committed (unlike secrets.toml next to it).
+[theme]
+base = "light"
+primaryColor = "#EA580C"
+backgroundColor = "#FCFCFB"
+secondaryBackgroundColor = "#F4F3F0"
+textColor = "#0F172A"
+borderColor = "#E2E1DC"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap"
+headingFont = "Space Grotesk:https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap"
+baseRadius = "0.75rem"
+
+[client]
+# Hide the developer menu items; visitors only need the app
+toolbarMode = "minimal"

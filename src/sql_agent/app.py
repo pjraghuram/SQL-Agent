@@ -86,11 +86,33 @@ def get_app_engine():
 # The browser tab shows "Taskbot" instead of "Streamlit"
 st.set_page_config(page_title="Taskbot - Manage your To-Dos")
 
-# Hide Streamlit's "running" icon in the top right: the spinner in the
-# chat shows that work is going on. (Streamlit's own name for it; recheck after upgrading.)
-st.html("<style>[data-testid='stStatusWidget'] {display: none}</style>")
+# Colors and fonts are in .streamlit/config.toml. This CSS does what the theme can't.
+# The names are Streamlit's own (data-testid); recheck them after upgrading Streamlit.
+st.html("""<style>
+/* Hide the "running" icon in the top right: the spinner in the chat shows work */
+[data-testid='stStatusWidget'] {display: none}
+/* The user's messages sit on the right, like in other chat apps */
+[data-testid='stChatMessage']:has([data-testid='stChatMessageAvatarUser']) {
+  flex-direction: row-reverse; background: #F4F3F0;
+}
+[data-testid='stChatMessage']:has([data-testid='stChatMessageAvatarUser'])
+  [data-testid='stChatMessageContent'] {text-align: right}
+/* Less empty space above the top bar */
+[data-testid='stMainBlockContainer'] {padding-top: 2rem}
+</style>""")
 
-st.subheader("Taskbot - Manage your To-Dos")
+# Chat bubbles: the app's check mark for Taskbot, a person for the user
+AVATARS = {"assistant": ":material/task_alt:", "user": ":material/person:"}
+
+
+def bubble(role):
+    return st.chat_message(role, avatar=AVATARS[role])
+
+
+def welcome(title, text):
+    # The big centered heading on the login page and the empty chat
+    st.title(title, text_alignment="center")
+    st.markdown(text, text_alignment="center")
 
 # ---------- Login ----------
 # Nothing below this runs until someone has logged in. st.login sends them to
@@ -100,8 +122,9 @@ if not st.user.get("is_logged_in", False):  # missing = not logged in
     # Forget everything from a previous login in this tab (user id, chat, pending
     # approvals), so the next person to log in can never inherit it
     st.session_state.clear()
-    st.markdown("Log in or sign up with your email to manage your own tasks.")
-    st.button("Log in", on_click=st.login, args=["cognito"])
+    welcome(":material/task_alt: Taskbot", "Manage your to-dos in plain words. Log in or sign up with your email.")
+    _, middle, _ = st.columns([2, 1, 2])
+    middle.button("Log in", on_click=st.login, args=["cognito"], type="primary", width="stretch")
     st.stop()
 
 # Who they are in our database. Worked out once per browser tab.
@@ -122,31 +145,37 @@ if "user_id" not in st.session_state:
 
 
 def start_new_chat():
-    # Runs when another model is picked. Each model's agent has its own memory,
-    # so the new one wouldn't know this chat: start a fresh one instead.
+    # Runs on "New chat", and when another model is picked: each model's agent has
+    # its own memory, so the new one wouldn't know this chat.
     st.session_state.chat_history = []
     st.session_state.pending = []
     st.session_state.thread_id = new_thread_id()
     log.info(
-        "user %s switched to %s (new chat)",
+        "user %s started a new chat (%s)",
         st.session_state.user_id,
         st.session_state.model,
     )
 
 
-with st.sidebar:
+# ---------- Top bar: name, model, new chat, account ----------
+# Model and New chat are off while a change waits for approval: that pause belongs to this chat
+waiting = bool(st.session_state.get("pending"))
+name, model, new_chat, account = st.columns([4, 3, 2, 1], vertical_alignment="center")
+name.markdown("#### :material/task_alt: Taskbot")
+model.selectbox(
+    "Model",
+    MODELS,
+    index=MODELS.index(GROQ_MODEL),
+    key="model",
+    on_change=start_new_chat,
+    disabled=waiting,
+    label_visibility="collapsed",
+    help="Switching models starts a new chat.",
+)
+new_chat.button("New chat", icon=":material/add:", on_click=start_new_chat, disabled=waiting)
+with account.popover("", icon=":material/account_circle:", help="Account"):
     st.markdown(f"Logged in as **{st.user.get('email')}**")
     st.button("Log out", on_click=st.logout)
-    # Can't switch while a change is waiting for approval: that pause belongs to this model's agent
-    st.selectbox(
-        "Model",
-        MODELS,
-        index=MODELS.index(GROQ_MODEL),
-        key="model",
-        on_change=start_new_chat,
-        disabled=bool(st.session_state.get("pending")),
-        help="Switching models starts a new chat.",
-    )
 
 agent = get_agent(st.session_state.user_id, st.session_state.model)
 
@@ -176,6 +205,14 @@ SPINNER_TEXTS = [
 ]
 
 
+# Ready-made questions on the empty chat. Clicking one asks it, as if typed.
+STARTERS = ["List my tasks", "What's still pending?", "What did I finish this week?"]
+
+
+def ask_starter(question):
+    st.session_state.starter = question
+
+
 def type_out(text):
     # Show the answer a word at a time, as if someone were typing it. The agent has
     # already written the whole answer; this only changes how it appears.
@@ -203,17 +240,27 @@ def handle_result(result):
 
 # Show the earlier messages again (the page is redrawn on every rerun)
 for message in st.session_state.chat_history:
-    st.chat_message(message["role"]).markdown(message["content"])
+    bubble(message["role"]).markdown(message["content"])
+
+# A new chat starts with a welcome and the ready-made questions.
+# It's drawn in a placeholder, so it can be cleared once a question is asked.
+intro = st.empty()
+if not st.session_state.chat_history and not st.session_state.pending:
+    with intro.container():
+        st.write("")
+        welcome("What's on your list today?", "Add, find, update or finish to-dos in plain words. Nothing changes until you approve it.")
+        for column, question in zip(st.columns(len(STARTERS)), STARTERS):
+            column.button(question, on_click=ask_starter, args=[question], width="stretch")
 
 # If the agent is waiting, show what it wants to do and two buttons
 if st.session_state.pending:
-    with st.chat_message("assistant"):
+    with bubble("assistant"):
         st.markdown("**I need your approval before making these changes:**")
         for request in st.session_state.pending:
             st.markdown(f"- {request['description']}")
 
         left, right = st.columns(2)
-        approved = left.button("✅ Approve", width="stretch")
+        approved = left.button("✅ Approve", type="primary", width="stretch")
         rejected = right.button("❌ Reject", width="stretch")
 
     if approved or rejected:
@@ -243,7 +290,7 @@ if st.session_state.pending:
         st.session_state.pending = []
 
         # The reply goes in an assistant bubble: a spinner while it thinks, then the answer
-        with st.chat_message("assistant"):
+        with bubble("assistant"):
             with st.spinner(random.choice(SPINNER_TEXTS)):
                 result = resume_agent(agent, decisions, st.session_state.thread_id)
             handle_result(result)
@@ -253,11 +300,12 @@ if st.session_state.pending:
 # The chat box is turned off while the agent is waiting for an answer
 user_query = st.chat_input(
     "What are you up to?", disabled=bool(st.session_state.pending)
-)
+) or st.session_state.pop("starter", None)
 
 if user_query:
+    intro.empty()
     st.session_state.chat_history.append({"role": "user", "content": user_query})
-    st.chat_message("user").markdown(user_query)
+    bubble("user").markdown(user_query)
     log.info(
         "user %s asked (%s): %s",
         st.session_state.user_id,
@@ -265,7 +313,7 @@ if user_query:
         user_query,
     )
 
-    with st.chat_message("assistant"):
+    with bubble("assistant"):
         with st.spinner(random.choice(SPINNER_TEXTS)):
             # We only send the new message.
             # The agent finds the earlier ones in its memory using the thread_id.
