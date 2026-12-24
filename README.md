@@ -193,6 +193,10 @@ docker run -d --name taskbot -p 8501:8501 \
 
 Then open http://localhost:8501. `host.docker.internal` is how the container reaches the Postgres running on your computer (inside the container, `localhost` means the container itself). After changing the code, build again and replace the container (`docker rm -f taskbot`, then `docker run` as above). `docker logs taskbot` shows the app's log.
 
+### Deploy to AWS
+
+The live app runs this image on an AWS EC2 server, with the database on RDS and Caddy in front for HTTPS. To update it to the code on GitHub, run `./deploy.sh` on your computer: it logs in to the server, pulls `main`, builds a new image, swaps the container (logs are kept on the server's disk) and checks the app answers. It stops if your commits aren't pushed yet.
+
 ### Approving changes
 
 When the agent wants to change or delete a task, it stops and asks:
