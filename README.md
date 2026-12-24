@@ -34,7 +34,7 @@ The agent has no database connection of its own. It starts `server.py` as a sepa
 ## Stack
 
 - **LLM:** Groq (`openai/gpt-oss-120b` by default; `gpt-oss-20b` and `qwen3.8-27b` can be picked in the app)
-- **Agent:** LangChain `create_agent` (LangGraph under the hood), with `InMemorySaver` for conversation memory
+- **Agent:** LangChain `create_agent` (LangGraph under the hood), with conversation memory saved in Postgres (LangGraph's `PostgresSaver`), so chats survive a restart
 - **Human in the loop:** LangChain's `HumanInTheLoopMiddleware`, which pauses with a LangGraph `interrupt` and continues with `Command(resume=...)`
 - **Tools:** MCP server built with FastMCP, loaded into LangChain with `langchain-mcp-adapters`
 - **Database:** PostgreSQL via SQLAlchemy + psycopg2
@@ -51,6 +51,7 @@ src/sql_agent/
 ├── check_db.py # checks the app can reach the database (read-only)
 ├── tasks.py    # the task functions and their SQL (no AI code)
 ├── users.py    # matches a login to a row in the users table (no AI code)
+├── memory.py   # saves the agent's chats in Postgres, so a restart doesn't forget them
 ├── server.py   # MCP server: exposes tasks.py as tools, plus resources and a prompt
 ├── agent.py    # system prompt, approval rules, starts the MCP server, builds the agent
 └── app.py      # Streamlit chat UI with Approve / Reject buttons, model picker and logs
@@ -67,6 +68,7 @@ tests/
 ├── test_users.py            # checks the users table, task ownership and matching a login to a user
 ├── test_user_isolation.py   # checks every task query stays within one user's tasks
 ├── test_check_db.py         # checks the database connection check
+├── test_memory.py           # checks chats are saved in Postgres and the app's user can't delete them
 └── evals/
     ├── conftest.py                    # test database setup and helpers (add_task, ask, get_tasks, ...)
     ├── test_baseline.py               # the original eval cases
@@ -195,7 +197,7 @@ Then open http://localhost:8501. `host.docker.internal` is how the container rea
 
 ### Deploy to AWS
 
-The live app runs this image on an AWS EC2 server, with the database on RDS and Caddy in front for HTTPS. To update it to the code on GitHub, run `./deploy.sh` on your computer: it logs in to the server, pulls `main`, builds a new image, swaps the container (logs are kept on the server's disk) and checks the app answers. It stops if your commits aren't pushed yet.
+The live app runs this image on an AWS EC2 server, with the database on RDS and Caddy in front for HTTPS. To update it to the code on GitHub, run `./deploy.sh` on your computer: it logs in to the server, pulls `main`, builds a new image, updates the database tables (`setup_db`), swaps the container (logs are kept on the server's disk) and checks the app answers. It stops if your commits aren't pushed yet.
 
 ### Approving changes
 
@@ -373,6 +375,7 @@ All evals and database checks pass on the current code:
 | Users and login checks (no AI) | `tests/test_users.py` | 15 / 15 |
 | User isolation checks (no AI) | `tests/test_user_isolation.py` | 8 / 8 |
 | Database connection check (no AI) | `tests/test_check_db.py` | 2 / 2 |
+| Chat memory checks (no AI) | `tests/test_memory.py` | 5 / 5 |
 | **Total** | | **73 / 73** |
 
 #### Before and after

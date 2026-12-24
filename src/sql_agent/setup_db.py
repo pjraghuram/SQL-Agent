@@ -7,7 +7,8 @@
 #
 # What the limited user can do:     read, add and change rows in daily_tasks
 #                                   (deleting a task just sets deleted_at), and read task_history,
-#                                   read and add users, and link a user to their login
+#                                   read and add users, and link a user to their login,
+#                                   read, add and change saved chats (memory.py)
 # What the limited user can't do:   really DELETE rows, write to or change task_history,
 #                                   move a task to another user, change a user's email,
 #                                   create, change or drop tables, TRUNCATE, create database users
@@ -21,6 +22,10 @@ import re
 from sqlalchemy import text
 
 from sql_agent.db import HISTORY_TRIGGER_SQL, SCHEMA_SQL, get_engine
+from sql_agent.memory import create_memory_tables
+
+# LangGraph's tables for saved chats (created by create_memory_tables)
+MEMORY_TABLES = "checkpoints, checkpoint_blobs, checkpoint_writes"
 
 APP_USER = os.getenv("DB_USER")
 APP_PASSWORD = os.getenv("DB_PASSWORD")
@@ -92,6 +97,10 @@ def create_table_and_grants(conn, db_name, owner_email=None):
     # New tasks and users get their id from a counter (the "sequence"), so it needs to use those too
     conn.execute(text(f"GRANT USAGE ON SEQUENCE daily_tasks_id_seq, users_id_seq TO {APP_USER}"))
 
+    # Saved chats: read, add and change (saving a chat updates its rows). No DELETE.
+    conn.execute(text(f"REVOKE ALL ON {MEMORY_TABLES}, checkpoint_migrations FROM {APP_USER}"))
+    conn.execute(text(f"GRANT SELECT, INSERT, UPDATE ON {MEMORY_TABLES} TO {APP_USER}"))
+
 
 def assign_unowned_tasks(conn, email):
     # Give every task without an owner to the user with this email,
@@ -112,6 +121,8 @@ def assign_unowned_tasks(conn, email):
 
 
 def setup(db_name, owner_email=None):
+    # Its own connection: LangGraph's setup can't run inside the transaction below
+    create_memory_tables(db_name)
     engine = get_engine(db_name, admin=True)
     with engine.begin() as conn:
         create_app_user(conn)

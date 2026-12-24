@@ -33,6 +33,9 @@ git pull --ff-only
 echo "==> Building the new image (a few minutes; the old app keeps running meanwhile)"
 docker build --quiet -t taskbot .
 
+echo "==> Updating the database tables (safe to repeat; uses the admin user from .env)"
+docker run --rm --env-file .env taskbot python -m sql_agent.setup_db
+
 echo "==> Swapping the container"
 mkdir -p logs  # logs live on the server's disk, so they survive updates
 docker rm -f taskbot >/dev/null

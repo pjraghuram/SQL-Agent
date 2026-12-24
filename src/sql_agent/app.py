@@ -6,7 +6,6 @@ from urllib.parse import urlencode
 import streamlit as st
 import streamlit.web.server.starlette.starlette_auth_routes as streamlit_auth
 from langchain_core.callbacks import BaseCallbackHandler
-from langgraph.checkpoint.memory import InMemorySaver
 
 from sql_agent.agent import (
     ask_agent,
@@ -18,6 +17,7 @@ from sql_agent.agent import (
 )
 from sql_agent.config import GROQ_MODEL
 from sql_agent.db import get_engine
+from sql_agent.memory import open_memory
 from sql_agent.users import LoginError, get_or_create_user
 
 # The Groq models that can call tools, for the sidebar picker.
@@ -27,13 +27,20 @@ if GROQ_MODEL not in MODELS:
     MODELS.insert(0, GROQ_MODEL)
 
 
+# The agents' chat memory, saved in Postgres so a restart doesn't forget chats.
+# One for the whole app (a few shared connections), as the limited user.
+@st.cache_resource
+def get_memory():
+    return open_memory()
+
+
 # Streamlit runs this whole file again every time the user does something
 # (sends a message, clicks a button). cache_resource makes sure we only build
 # each agent once, and keeps one agent per user and model.
 # While it builds, show a friendly line instead of Streamlit's "Running get_agent(...)".
 @st.cache_resource(show_spinner="Getting Taskbot ready...")
 def get_agent(user_id, model):
-    return build_agent(user_id, checkpointer=InMemorySaver(), model=model)
+    return build_agent(user_id, checkpointer=get_memory(), model=model)
 
 
 # Log out of Cognito too, not just the app. st.logout asks the login provider to
