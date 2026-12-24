@@ -142,7 +142,7 @@ The evals test the agent. The five files at the top of `tests/` test the databas
    ```bash
    uv run streamlit run src/sql_agent/app.py
    ```
-   The top bar has a **Model** picker (`gpt-oss-120b`, `gpt-oss-20b`, `qwen3.8-27b`), handy for comparing models by hand, a **New chat** button, and an account menu with **Log out**. Switching models starts a new chat. A new chat shows a few ready-made questions to click. A chat survives a page refresh or an app restart: it's saved in Postgres, its id is in the page address (`?chat=...`), and only the user it belongs to can open it. The colors and fonts are in `.streamlit/config.toml`.
+   The top bar has a **Model** picker (`gpt-oss-120b`, `gpt-oss-20b`, `qwen3.8-27b`), handy for comparing models by hand, a **New chat** button, and an account menu with **Log out**. Switching models keeps the chat: the new model carries on with it. A new chat shows a few ready-made questions to click. A chat survives a page refresh or an app restart: it's saved in Postgres, its id is in the page address (`?chat=...`), and only the user it belongs to can open it. The colors and fonts are in `.streamlit/config.toml`.
    The app logs what happens to the terminal and to `logs/taskbot.log` (ignored by git): each message, the model used, every tool the agent runs with its inputs and result, approval cards, and Approve / Reject clicks. For example:
    ```
    INFO user 1 asked (openai/gpt-oss-20b): Delete the bread task

@@ -155,7 +155,7 @@ if "user_id" not in st.session_state:
 
 
 def start_new_chat():
-    # Runs on "New chat", and when another model is picked
+    # Runs on "New chat"
     st.session_state.chat_history = []
     st.session_state.pending = []
     st.session_state.thread_id = user_thread_id(st.session_state.user_id)
@@ -165,6 +165,12 @@ def start_new_chat():
         st.session_state.user_id,
         st.session_state.model,
     )
+
+
+def switch_model():
+    # The chat is saved in the database, not in one model's agent, so the newly
+    # picked model carries on with the same chat
+    log.info("user %s switched to %s", st.session_state.user_id, st.session_state.model)
 
 
 # ---------- Top bar: name, model, new chat, account ----------
@@ -177,10 +183,10 @@ model.selectbox(
     MODELS,
     index=MODELS.index(GROQ_MODEL),
     key="model",
-    on_change=start_new_chat,
+    on_change=switch_model,
     disabled=waiting,
     label_visibility="collapsed",
-    help="Switching models starts a new chat.",
+    help="The new model carries on with this chat.",
 )
 new_chat.button("New chat", icon=":material/add:", on_click=start_new_chat, disabled=waiting)
 with account.popover("", icon=":material/account_circle:", help="Account"):
