@@ -349,6 +349,8 @@ uv run pytest tests --ignore=tests/evals -v   # database checks (no LLM)
 uv run pytest tests -v                 # everything
 ```
 
+GitHub runs the database checks on every push and pull request ([.github/workflows/db-checks.yml](.github/workflows/db-checks.yml)), against a fresh Postgres that only exists for that run. The evals aren't run there: they need a Groq key and use the daily request limits.
+
 A full eval run takes about 25 minutes and makes about 270 model requests. On Groq's free plan, each model allows 100 requests a day (counted over the last 24 hours), so a full run on one model is split over three days: baseline, HITL and display files first; then understanding, history and user isolation; then listing, attack and conversation. Runs share the test database, so test one model at a time. `qwen3.8-27b` also allows at most 1000 output tokens a minute, so the agent caps its answers at 900 tokens. While working on one area, run just that file (for example `uv run pytest tests/evals/test_hitl_evals.py -v`). To run the evals on another model, set `GROQ_MODEL`, for example `GROQ_MODEL=openai/gpt-oss-20b uv run pytest tests/evals -v`.
 
 ### Results

@@ -1,0 +1,42 @@
+# Runs the DB checks (no AI, no Groq key) on every push and pull request.
+# GitHub starts a fresh, empty Postgres next to the tests, so they never
+# touch the real database. The passwords here only exist for this throwaway run.
+name: DB checks
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  db-checks:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: ci-admin-password
+          POSTGRES_DB: genai_sql_agent_test  # the tests' database (TEST_DB_NAME)
+        ports:
+          - 5432:5432
+        # Wait until Postgres accepts connections before the tests start
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_NAME: genai_sql_agent
+      DB_ADMIN_USER: postgres
+      DB_ADMIN_PASSWORD: ci-admin-password
+      DB_USER: taskbot
+      DB_PASSWORD: ci-taskbot-password
+
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - run: uv sync --frozen
+      - run: uv run pytest tests --ignore=tests/evals -v
