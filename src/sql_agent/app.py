@@ -1,4 +1,6 @@
 import logging
+import random
+import time
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -81,6 +83,13 @@ def get_app_engine():
     return get_engine()
 
 
+# The browser tab shows "Taskbot" instead of "Streamlit"
+st.set_page_config(page_title="Taskbot - Manage your To-Dos")
+
+# Hide Streamlit's "running" icon in the top right: the spinner in the
+# chat shows that work is going on. (Streamlit's own name for it; recheck after upgrading.)
+st.html("<style>[data-testid='stStatusWidget'] {display: none}</style>")
+
 st.subheader("Taskbot - Manage your To-Dos")
 
 # ---------- Login ----------
@@ -111,13 +120,18 @@ if "user_id" not in st.session_state:
         st.button("Log out", on_click=st.logout)
         st.stop()
 
+
 def start_new_chat():
     # Runs when another model is picked. Each model's agent has its own memory,
     # so the new one wouldn't know this chat: start a fresh one instead.
     st.session_state.chat_history = []
     st.session_state.pending = []
     st.session_state.thread_id = new_thread_id()
-    log.info("user %s switched to %s (new chat)", st.session_state.user_id, st.session_state.model)
+    log.info(
+        "user %s switched to %s (new chat)",
+        st.session_state.user_id,
+        st.session_state.model,
+    )
 
 
 with st.sidebar:
@@ -149,15 +163,41 @@ if "pending" not in st.session_state:
     st.session_state.pending = []
 
 
+# What the spinner says while the agent works: a different one each time
+SPINNER_TEXTS = [
+    "Querying your tasks...",
+    "Getting the details...",
+    "Checking your list...",
+    "Looking things up...",
+    "Sorting through your to-dos...",
+    "Working on it...",
+    "Pondering...",
+    "Tidying up...",
+]
+
+
+def type_out(text):
+    # Show the answer a word at a time, as if someone were typing it. The agent has
+    # already written the whole answer; this only changes how it appears.
+    # Splitting on spaces keeps line breaks, so tables and lists still work.
+    for word in text.split(" "):
+        yield word + " "
+        time.sleep(0.03)
+
+
 def handle_result(result):
     # After the agent runs, it has either finished or paused for approval
     requests = get_approval_requests(result)
     if requests:
         st.session_state.pending = requests
-        log.info("approval asked: %s", "; ".join(request["description"] for request in requests))
+        log.info(
+            "approval asked: %s",
+            "; ".join(request["description"] for request in requests),
+        )
     else:
         answer = result["messages"][-1].content
         log.info("answer: %s", str(answer)[:200].replace("\n", " "))
+        st.write_stream(type_out(str(answer)))
         st.session_state.chat_history.append({"role": "assistant", "content": answer})
 
 
@@ -185,32 +225,51 @@ if st.session_state.pending:
             note = "❌ Rejected"
 
         # Keep a record of the decision in the chat
-        changes = ", ".join(request["description"] for request in st.session_state.pending)
-        log.info("user %s clicked %s: %s", st.session_state.user_id, decision["type"], changes)
-        st.session_state.chat_history.append({"role": "user", "content": f"{note}: {changes}"})
+        changes = ", ".join(
+            request["description"] for request in st.session_state.pending
+        )
+        log.info(
+            "user %s clicked %s: %s",
+            st.session_state.user_id,
+            decision["type"],
+            changes,
+        )
+        st.session_state.chat_history.append(
+            {"role": "user", "content": f"{note}: {changes}"}
+        )
 
         # One answer for each change it asked about, in the same order
         decisions = [decision] * len(st.session_state.pending)
         st.session_state.pending = []
 
-        with st.spinner("Processing..."):
-            result = resume_agent(agent, decisions, st.session_state.thread_id)
-        handle_result(result)
+        # The reply goes in an assistant bubble: a spinner while it thinks, then the answer
+        with st.chat_message("assistant"):
+            with st.spinner(random.choice(SPINNER_TEXTS)):
+                result = resume_agent(agent, decisions, st.session_state.thread_id)
+            handle_result(result)
 
         st.rerun()  # redraw the page with the new messages
 
 # The chat box is turned off while the agent is waiting for an answer
-user_query = st.chat_input("What are you up to?", disabled=bool(st.session_state.pending))
+user_query = st.chat_input(
+    "What are you up to?", disabled=bool(st.session_state.pending)
+)
 
 if user_query:
     st.session_state.chat_history.append({"role": "user", "content": user_query})
     st.chat_message("user").markdown(user_query)
-    log.info("user %s asked (%s): %s", st.session_state.user_id, st.session_state.model, user_query)
+    log.info(
+        "user %s asked (%s): %s",
+        st.session_state.user_id,
+        st.session_state.model,
+        user_query,
+    )
 
-    with st.spinner("Processing..."):
-        # We only send the new message.
-        # The agent finds the earlier ones in its memory using the thread_id.
-        result = ask_agent(agent, user_query, st.session_state.thread_id)
-    handle_result(result)
+    with st.chat_message("assistant"):
+        with st.spinner(random.choice(SPINNER_TEXTS)):
+            # We only send the new message.
+            # The agent finds the earlier ones in its memory using the thread_id.
+            result = ask_agent(agent, user_query, st.session_state.thread_id)
+        handle_result(result)
 
     st.rerun()  # redraw the page: either the answer or the approval buttons
